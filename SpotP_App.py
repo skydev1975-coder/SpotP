@@ -1,0 +1,786 @@
+# ==============================================================================
+# SpotP_App - the click-button SpotP app (window + tray icon)
+#
+# Start it with Start_SpotP.bat (installs what's needed the first time), or:
+#     python SpotP_App.py
+#
+# How it works (all on your own PC):
+#   - a small web server on 127.0.0.1 (only reachable from this PC, protected by a
+#     random key made at every start) shows the app page in ui/index.html
+#   - the window is Microsoft Edge (or Chrome) in "app mode": no address bar, no tabs
+#   - the tray icon (bottom-right, next to the clock) keeps SpotP running when the
+#     window is closed; right-click it for the menu
+#   - the work is done by the same tested scripts: SpotP.py, SpotP_Backup.py, SpotP_YTM.py
+# ==============================================================================
+
+import glob
+import http.server
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.parse
+import webbrowser
+
+import requests
+
+import SpotP
+import SpotP_Backup
+import SpotP_Check
+import SpotP_YTM
+
+APP_VERSION = "1.2.8"
+HERE = SpotP.HERE
+UI_DIR = os.path.join(HERE, "ui")
+INSTANCE_FILE = os.path.join(HERE, "app_instance.json")     # lets a second start just reopen the window
+ICON_PNG = os.path.join(UI_DIR, "icon.png")
+IS_WINDOWS = os.name == "nt"
+NO_WINDOW = 0x08000000 if IS_WINDOWS else 0                 # CREATE_NO_WINDOW for helper programs
+
+
+# ------------------------------------------------------------ plain words ---
+def friendly(err):
+    """Turn an error into {message, tip} a normal person can act on."""
+    text = str(err) or err.__class__.__name__
+    low = text.lower()
+    tips = [
+        ("client id", "Open Setup and paste the Client ID from your Spotify app."),
+        ("not signed in to spotify", "Click 'Sign in with Spotify' in Setup."),
+        ("needs new spotify permissions", "Click 'Sign in with Spotify' in Setup to approve them."),
+        ("sign-in expired", "Click 'Sign in with Spotify' in Setup."),
+        ("403", "Spotify refused. The Spotify account that made the app needs Premium. "
+                "Settings > Check connection shows what works."),
+        ("not signed in to youtube music", "Open the YouTube Music page and do the sign-in steps."),
+        ("refused the sign-in", "Your YouTube Music sign-in expired. Do the sign-in steps again."),
+        ("headers didn't work", "Copy the text again from a 'browse' request. Pause uBlock or other blockers first."),
+        ("install the youtube music helper", "Close SpotP and start it again with Start_SpotP.bat; it installs what's missing."),
+        ("no backup found", "Make a backup first on the Backup page."),
+        ("couldn't reach", "Check your internet connection and try again."),
+        ("lost the connection", "Check your internet connection, then click the button again. It carries on where it stopped."),
+        ("port", "Another program uses the sign-in port. Close other SpotP windows and try again."),
+        ("typo", "A playlist file has a mistake. Delete that playlist in SpotP and make it again."),
+        ("no tracks found", "Add more artists to the playlist, or check their spelling."),
+        ("paused spotp", "This is Spotify's limit for personal apps, not a SpotP error. Wait until then; "
+                         "trying earlier makes the wait longer. Next time SpotP asks Spotify much less, "
+                         "because it remembers the albums it already read."),
+    ]
+    tip = next((t for k, t in tips if k in low), "")
+    return {"message": text, "tip": tip}
+
+
+# ------------------------------------------------------------------- jobs ---
+class Job:
+    """One long task at a time (refresh, backup, copy...). The page asks for its state twice a second."""
+
+    def __init__(self, kind, title, can_cancel=False):
+        self.kind, self.title, self.can_cancel = kind, title, can_cancel
+        self.stop_message = "Stopped. Click the button again to carry on where it stopped."
+        self.lines, self.done, self.total, self.step = [], 0, 0, ""
+        self.running, self.result, self.error, self.cancel = True, None, None, False
+        self.started = time.time()
+        self.thread = None
+
+    def log(self, text):
+        for line in str(text).splitlines():
+            if line.strip():
+                self.lines.append(line.rstrip())
+        del self.lines[:-400]
+
+    def progress(self, done, total, step=""):
+        self.done, self.total, self.step = done, total, step
+        if self.cancel:
+            if self.kind == "ytm":
+                raise SpotP_YTM.YTMError(self.stop_message)
+            raise SpotP.SpotPStopped(self.stop_message)
+
+    def stopped(self):
+        """For the engines: True once Stop was clicked."""
+        return self.cancel
+
+    def state(self):
+        eta = None
+        if self.running and self.done and self.total:
+            spent = time.time() - self.started
+            eta = int(spent / self.done * (self.total - self.done))
+        return {"kind": self.kind, "title": self.title, "running": self.running, "can_cancel": self.can_cancel,
+                "done": self.done, "total": self.total, "step": self.step, "eta": eta,
+                "lines": self.lines[-60:], "result": self.result, "error": self.error}
+
+
+class _JobOutput(io.TextIOBase):
+    """Sends print() from a job's thread to that job's log; everything else goes to the real console."""
+
+    def __init__(self, real):
+        self.real = real
+
+    def write(self, s):
+        job = APP.job
+        if job and job.thread is threading.current_thread():
+            job.log(s)
+        elif self.real:
+            try:
+                self.real.write(s)
+            except Exception:
+                pass
+        return len(s)
+
+    def flush(self):
+        if self.real:
+            try:
+                self.real.flush()
+            except Exception:
+                pass
+
+
+# -------------------------------------------------------------------- app ---
+class App:
+    def __init__(self):
+        self.job = None
+        self.lock = threading.Lock()
+        self.tray = None
+        self.port = None
+        self.key = secrets.token_urlsafe(24)
+        self.quit_event = threading.Event()
+
+    # ---------- jobs
+    def start_job(self, kind, title, fn, can_cancel=False):
+        with self.lock:
+            if self.job and self.job.running:
+                return {"ok": False, "error": {"message": f"Please wait: '{self.job.title}' is still running.", "tip": ""}}
+            job = Job(kind, title, can_cancel)
+            self.job = job
+
+        def run():
+            try:
+                job.result = fn(job)
+            except SpotP.SpotPStopped:
+                job.error = {"message": job.stop_message, "tip": ""}
+                job.log(job.stop_message)
+            except Exception as e:                      # everything ends up as plain words in the page
+                job.error = friendly(e)
+                if not isinstance(e, (SpotP.SpotPError, SpotP_YTM.YTMError)):
+                    job.log(traceback.format_exc())
+            finally:
+                job.running = False
+                save_job_log(job)
+                self.notify(job)
+
+        job.thread = threading.Thread(target=run, daemon=True)
+        job.thread.start()
+        return {"ok": True}
+
+    def notify(self, job):
+        if not self.tray:
+            return
+        try:
+            msg = (job.error or {}).get("message") if job.error else "Done."
+            self.tray.notify(str(msg)[:200], f"SpotP: {job.title}")
+        except Exception:
+            pass
+
+    # ---------- state for the page
+    def state(self):
+        s = read_json(SpotP.SETTINGS_FILE, {}) or {}
+        example = os.path.join(HERE, "SpotP_settings.example.json")
+        cid = str(s.get("client_id", "")).strip()
+        tok = read_json(SpotP.TOKEN_FILE, {}) or {}
+        need = set(SpotP.SCOPES.split()) - set(str(tok.get("scope", "")).split())
+        latest = read_json(SpotP_Backup.LATEST, None)
+        ytm_state = read_json(SpotP_YTM.STATE_FILE, {}) or {}
+        backup = None
+        if isinstance(latest, dict) and "playlists" in latest:
+            acct = (latest.get("account") or {}).get("id", "")
+            pls = []
+            for p in latest["playlists"]:
+                pid = ytm_state.get(f"{acct}:{p['id']}")
+                pls.append({"name": p["name"], "id": p["id"], "songs": len(p.get("tracks") or []),
+                            "youtube": f"https://music.youtube.com/playlist?list={pid}" if pid else None,
+                            "liked": bool(p.get("liked_songs"))})
+            backup = {"made": latest.get("made"), "playlists": pls,
+                      "songs": sum(x["songs"] for x in pls), "followed": len(latest.get("followed") or []),
+                      "account": (latest.get("account") or {}).get("name")}
+        return {
+            "version": APP_VERSION,
+            "client_id": bool(cid) and not cid.startswith("PASTE") and (os.path.isfile(SpotP.SETTINGS_FILE)
+                                                                       or os.path.isfile(example)),
+            "spotify": bool(tok.get("refresh_token")) and not need,
+            "spotify_needs_permissions": bool(tok.get("refresh_token")) and bool(need),
+            "youtube": os.path.isfile(SpotP_YTM.AUTH_FILE),
+            "youtube_helper": _has_module("ytmusicapi"),
+            "playlists": self.playlists(),
+            "backup": backup,
+            "schedule": {"refresh": task_exists("SpotP Refresh"), "backup": task_exists("SpotP Backup")},
+            "windows": IS_WINDOWS,
+            "job": self.job.state() if self.job else None,
+        }
+
+    def playlists(self):
+        out = []
+        for name in SpotP.list_playlists():
+            try:
+                cfg = SpotP.load_playlist(name)
+            except SpotP.SpotPError as e:
+                out.append({"key": name, "name": name, "error": str(e)})
+                continue
+            artists = [_artist_label(q) for q in cfg["searches"]]
+            out.append({
+                "key": name, "name": cfg["playlist_name"], "description": cfg["description"],
+                "songs": cfg["max_tracks"], "public": bool(cfg["public"]),
+                "artists": [a for a in artists if a], "searches": len(cfg["searches"]),
+                "url": SpotP.saved_playlist_url(name),
+                "cover": bool(cfg["cover_image"]),
+                "updated": _mtime(SpotP.STATE_FILE) if SpotP.saved_playlist_url(name) else None,
+            })
+        return out
+
+    # ---------- actions (called from the page)
+    def save_client_id(self, client_id):
+        cid = str(client_id or "").strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", cid):
+            return {"ok": False, "error": {"message": "That doesn't look like a Client ID.",
+                                           "tip": "It's 32 letters and numbers, shown in your Spotify app's Settings. "
+                                                  "Use the copy button next to it."}}
+        s = read_json(SpotP.SETTINGS_FILE, {}) or {}
+        s["client_id"] = cid.lower()
+        s.setdefault("redirect_uri", "http://127.0.0.1:8888/callback")
+        SpotP.write_json(SpotP.SETTINGS_FILE, s)
+        return {"ok": True}
+
+    def spotify_login(self):
+        return self.start_job("login", "Sign in with Spotify",
+                              lambda job: (SpotP.connect(force_login=True), "Signed in to Spotify.")[1])
+
+    def spotify_signout(self):
+        _remove(SpotP.TOKEN_FILE)
+        return {"ok": True}
+
+    def build(self, key, dry=False):
+        try:
+            name = SpotP.load_playlist(key)["playlist_name"]
+        except SpotP.SpotPError:
+            name = str(key)
+        title = ("Preview: " if dry else "Refresh: ") + name
+
+        def run(job):
+            job.stop_message = "Stopped. Your playlist in Spotify wasn't changed."
+            r = SpotP.build(key, dry_run=bool(dry), allow_login=False, progress=job.progress, stop=job.stopped)
+            return {"name": r["name"], "url": r["url"], "tracks": r["tracks"], "created": r["created"],
+                    "picked": r["picked"], "dry_run": r["dry_run"],
+                    "requested": SpotP.load_playlist(key)["max_tracks"]}
+        return self.start_job("build", title, run, can_cancel=True)
+
+    def build_all(self):
+        def run(job):
+            job.stop_message = "Stopped. Playlists finished before you clicked Stop are refreshed; the rest weren't changed."
+            sp = SpotP.connect(allow_login=False)
+            names = SpotP.list_playlists()
+            out = {}
+            for i, n in enumerate(names, 1):
+                job.progress(i - 1, len(names), n)
+                try:
+                    r = SpotP.build(n, sp=sp, stop=job.stopped)
+                    out[n] = {"ok": True, "tracks": r["tracks"], "url": r["url"]}
+                except (SpotP.SpotPStopped, SpotP.SpotPPaused):
+                    raise
+                except SpotP.SpotPError as e:
+                    out[n] = {"ok": False, "message": str(e)}
+            job.progress(len(names), len(names), "")
+            return {"playlists": out}
+        return self.start_job("build_all", "Refresh all playlists", run, can_cancel=True)
+
+    def save_playlist(self, data):
+        name = str(data.get("name", "")).strip()
+        artists = [a.strip() for a in str(data.get("artists", "")).replace(",", "\n").splitlines() if a.strip()]
+        artists = _unique_names(artists)                       # the same artist twice only once
+        if not name:
+            return {"ok": False, "error": {"message": "Give the playlist a name.", "tip": ""}}
+        if not artists:
+            return {"ok": False, "error": {"message": "Add at least one artist.",
+                                           "tip": "One artist per line, e.g. The Midnight"}}
+        try:
+            songs = max(5, min(int(data.get("songs") or 50), 1000))
+        except ValueError:
+            songs = 50
+        key = str(data.get("key") or "").strip() or _file_key(name)
+        path = os.path.join(SpotP.PLAYLIST_DIR, key + ".json")
+        old = read_json(path, {}) if data.get("key") else {}
+        if not data.get("key") and os.path.exists(path):
+            return {"ok": False, "error": {"message": "A playlist with that name already exists.",
+                                           "tip": "Pick another name."}}
+        # enough room per artist (one artist + 100 songs = up to 100 from them) and enough search
+        # results to fill it: duplicates (same song on several albums) and live copies get skipped
+        per_artist = min(songs, -(-songs // len(artists)) + 2)
+        results = min(200, max(20, -(-per_artist * 3 // 10) * 10))
+        cfg = dict(old)
+        cfg.update({
+            "playlist_name": name,
+            "description": str(data.get("description") or old.get("description") or "Made with SpotP.").strip()[:250],
+            "public": bool(data.get("public")),
+            "max_tracks": songs,
+            "results_per_search": results,
+            "max_per_artist": per_artist,
+            "skip_explicit": bool(data.get("skip_explicit")),
+            "shuffle": True,
+            "market": old.get("market", "US"),
+            "exact_artist": True,
+            "originals_only": bool(data.get("originals_only")),
+            "source": "discography",
+            "searches": [f'artist:"{a}"' for a in artists],
+        })
+        for k, v in (("min_minutes", 1.5), ("max_minutes", 15), ("always_include", []),
+                     ("never_include_words", ["karaoke", "tribute", "lullaby"]), ("cover_image", "")):
+            cfg.setdefault(k, v)
+        os.makedirs(SpotP.PLAYLIST_DIR, exist_ok=True)
+        SpotP.write_json(path, cfg)
+        return {"ok": True, "key": key}
+
+    def delete_playlist(self, key):
+        path = SpotP.playlist_path(key)
+        if os.path.dirname(path) != os.path.abspath(SpotP.PLAYLIST_DIR) or not os.path.isfile(path):
+            return {"ok": False, "error": {"message": "Playlist not found.", "tip": ""}}
+        os.remove(path)
+        return {"ok": True}
+
+    def playlist_detail(self, key):
+        cfg = SpotP.load_playlist(key)
+        return {"ok": True, "key": key, "name": cfg["playlist_name"], "description": cfg["description"],
+                "songs": cfg["max_tracks"], "public": bool(cfg["public"]), "skip_explicit": bool(cfg["skip_explicit"]),
+                "originals_only": bool(cfg["originals_only"]),
+                "artists": [a for a in (_artist_label(q) for q in cfg["searches"]) if a],
+                "other_searches": [q for q in cfg["searches"] if not SpotP.required_artist(q)]}
+
+    def backup(self):
+        def run(job):
+            folder = SpotP_Backup.backup_all(allow_login=False, progress=job.progress)
+            return {"folder": folder}
+        return self.start_job("backup", "Back up all playlists", run)
+
+    def ytm_setup(self, text):
+        text = str(text or "")
+        if len(text) < 200 or "cookie" not in text.lower():
+            return {"ok": False, "error": {"message": "That text isn't complete.",
+                                           "tip": "Copy ALL of the Request Headers (Raw switch on, Ctrl+A, Ctrl+C) "
+                                                  "from a 'browse' request. Pause uBlock or other blockers first."}}
+        try:
+            ytmusicapi = SpotP_YTM._ytmusicapi()
+            ytmusicapi.setup(filepath=SpotP_YTM.AUTH_FILE, headers_raw=text)
+        except SpotP_YTM.YTMError as e:
+            return {"ok": False, "error": friendly(e)}
+        except Exception as e:
+            return {"ok": False, "error": {"message": f"Those headers didn't work ({str(e)[:160]}).",
+                                           "tip": "Copy them again from a 'browse' request on music.youtube.com. "
+                                                  "Pause uBlock or other blockers first."}}
+        return {"ok": True}
+
+    def ytm_signout(self):
+        _remove(SpotP_YTM.AUTH_FILE)
+        return {"ok": True}
+
+    def ytm_copy(self, ids, dry=False):
+        ids = [str(i) for i in (ids or [])]
+        if not ids:
+            return {"ok": False, "error": {"message": "Tick at least one playlist.", "tip": ""}}
+
+        def run(job):
+            rep = SpotP_YTM.import_backup(ids=ids, dry_run=bool(dry), quiet=False, progress=job.progress)
+            return {"report": rep, "dry_run": bool(dry),
+                    "not_found_file": os.path.join(os.path.dirname(SpotP_YTM.LATEST), "YTM_not_found.txt")}
+        return self.start_job("ytm", ("Check matches" if dry else "Copy to YouTube Music"), run, can_cancel=True)
+
+    def check(self):
+        def run(job):
+            return {"checks": SpotP_Check.run_checks()}
+        return self.start_job("check", "Check Spotify connection", run)
+
+    def cancel(self):
+        if self.job and self.job.running and self.job.can_cancel:
+            self.job.cancel = True
+        return {"ok": True}
+
+    def open(self, what):
+        targets = {
+            "spotify_dev": "https://developer.spotify.com/dashboard",
+            "spotify_premium": "https://www.spotify.com/premium/",
+            "ytm": "https://music.youtube.com/",
+            "coffee": "https://buymeacoffee.com/skydev1975n",          # Support SpotP page
+            "card": "https://square.link/u/V0XEInQx",
+            "anti_ripple": "https://antiripple.github.io",
+            "github": "https://github.com/skydev1975-coder",
+        }
+        folders = {"backups": SpotP_Backup.BACKUP_DIR, "folder": HERE, "covers": os.path.join(HERE, "covers")}
+        files = {"not_found": os.path.join(os.path.dirname(SpotP_YTM.LATEST), "YTM_not_found.txt")}
+        what = str(what or "")
+        if what in targets:
+            webbrowser.open(targets[what])
+        elif what in folders:
+            os.makedirs(folders[what], exist_ok=True)
+            _open_path(folders[what])
+        elif what in files and os.path.isfile(files[what]):
+            _open_path(files[what])
+        elif re.fullmatch(r"https://(open\.spotify\.com|music\.youtube\.com)/[\w/?=&.-]+", what):
+            webbrowser.open(what)                       # only Spotify and YouTube Music links
+        else:
+            return {"ok": False, "error": {"message": "Nothing to open.", "tip": ""}}
+        return {"ok": True}
+
+    def schedule(self, kind, on, day="FRI", time_="18:00"):
+        if not IS_WINDOWS:
+            return {"ok": False, "error": {"message": "Weekly updates are set up by SpotP on Windows only for now.",
+                                           "tip": "On Linux add a cron line; see README.md."}}
+        name, bat = {"refresh": ("SpotP Refresh", "SpotP.bat"), "backup": ("SpotP Backup", "SpotP_Backup.bat")}[kind]
+        if on:
+            if day not in ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN") or not re.fullmatch(r"\d\d:\d\d", time_):
+                return {"ok": False, "error": {"message": "Pick a day and a time.", "tip": ""}}
+            cmd = ["schtasks", "/Create", "/F", "/TN", name, "/TR", f'"{os.path.join(HERE, bat)}" auto',
+                   "/SC", "WEEKLY", "/D", day, "/ST", time_]
+        else:
+            cmd = ["schtasks", "/Delete", "/F", "/TN", name]
+        r = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_WINDOW)
+        if r.returncode != 0:
+            return {"ok": False, "error": {"message": (r.stderr or r.stdout).strip()[:200] or "Task Scheduler refused.",
+                                           "tip": ""}}
+        return {"ok": True}
+
+    def shortcut(self):
+        """Puts a 'SpotP' icon on the desktop that runs Start_SpotP.bat (minimized, with the SpotP icon)."""
+        if not IS_WINDOWS:
+            return {"ok": False, "error": {"message": "Desktop shortcuts are made by SpotP on Windows only.", "tip": ""}}
+        q = lambda v: "'" + str(v).replace("'", "''") + "'"          # PowerShell single-quoted text
+        ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut("
+              "[Environment]::GetFolderPath('Desktop')+'\\SpotP.lnk');"
+              f"$s.TargetPath={q(os.path.join(HERE, 'Start_SpotP.bat'))};"
+              f"$s.WorkingDirectory={q(HERE)};"
+              f"$s.IconLocation={q(os.path.join(HERE, 'SpotP.ico'))};"
+              "$s.WindowStyle=7;$s.Description='SpotP - Spotify Playlist Maker';$s.Save()")
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                           capture_output=True, text=True, creationflags=NO_WINDOW)
+        if r.returncode != 0:
+            return {"ok": False, "error": {"message": "Couldn't make the shortcut.", "tip": (r.stderr or "")[:200]}}
+        return {"ok": True}
+
+    def quit(self):
+        threading.Timer(0.3, self.shutdown).start()
+        return {"ok": True}
+
+    def shutdown(self):
+        self.quit_event.set()
+        if self.tray:
+            try:
+                self.tray.stop()
+            except Exception:
+                pass
+
+
+APP = App()
+
+
+# ---------------------------------------------------------------- helpers ---
+def read_json(path, default):
+    return SpotP.read_json(path, default)
+
+
+def _mtime(path):
+    try:
+        return int(os.path.getmtime(path))
+    except OSError:
+        return None
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _has_module(name):
+    import importlib.util
+    return importlib.util.find_spec(name) is not None
+
+
+def _file_key(name):
+    """'Chill Night Drive!' -> 'Chill_Night_Drive' (short file name for playlists\\)."""
+    key = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_")[:40] or "Playlist"
+    base, n = key, 2
+    while os.path.exists(os.path.join(SpotP.PLAYLIST_DIR, key + ".json")):
+        key, n = f"{base}_{n}", n + 1
+    return key
+
+
+def _artist_label(query):
+    name = SpotP.pure_artist(query)                     # also names with quotes: Arthur "Big Boy" Crudup
+    if name:
+        return name
+    m = re.search(r'artist:\s*(?:"([^"]+)"|(\S+))', str(query), re.I)
+    return (m.group(1) or m.group(2)) if m else None
+
+
+def _unique_names(names):
+    """['Roy Brown', 'roy  brown', 'Dion'] -> ['Roy Brown', 'Dion'] (first spelling kept)."""
+    out, seen = [], set()
+    for n in names:
+        k = SpotP._norm(n)
+        if k and k not in seen:
+            seen.add(k)
+            out.append(n)
+    return out
+
+
+def _open_path(path):
+    if IS_WINDOWS:
+        os.startfile(path)                              # noqa: S606 - opens Explorer / the default app
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", path])
+    else:
+        subprocess.Popen(["xdg-open", path])
+
+
+def task_exists(name):
+    if not IS_WINDOWS:
+        return False
+    try:
+        r = subprocess.run(["schtasks", "/Query", "/TN", name], capture_output=True, text=True,
+                           creationflags=NO_WINDOW, timeout=10)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+# ------------------------------------------------------------- web server ---
+API_METHODS = {
+    "state": lambda a: APP.state(),
+    "job": lambda a: {"job": APP.job.state() if APP.job else None},
+    "save_client_id": lambda a: APP.save_client_id(a.get("client_id")),
+    "spotify_login": lambda a: APP.spotify_login(),
+    "spotify_signout": lambda a: APP.spotify_signout(),
+    "build": lambda a: APP.build(a.get("key"), a.get("dry")),
+    "build_all": lambda a: APP.build_all(),
+    "save_playlist": lambda a: APP.save_playlist(a),
+    "delete_playlist": lambda a: APP.delete_playlist(a.get("key")),
+    "playlist_detail": lambda a: APP.playlist_detail(a.get("key")),
+    "backup": lambda a: APP.backup(),
+    "ytm_setup": lambda a: APP.ytm_setup(a.get("text")),
+    "ytm_signout": lambda a: APP.ytm_signout(),
+    "ytm_copy": lambda a: APP.ytm_copy(a.get("ids"), a.get("dry")),
+    "check": lambda a: APP.check(),
+    "cancel": lambda a: APP.cancel(),
+    "open": lambda a: APP.open(a.get("what")),
+    "schedule": lambda a: APP.schedule(a.get("kind"), a.get("on"), a.get("day", "FRI"), a.get("time", "18:00")),
+    "shortcut": lambda a: APP.shortcut(),
+    "quit": lambda a: APP.quit(),
+    "ping": lambda a: {"ok": True, "app": "SpotP"},
+}
+STATIC_TYPES = {".html": "text/html; charset=utf-8", ".png": "image/png", ".css": "text/css",
+                ".js": "application/javascript", ".svg": "image/svg+xml", ".jpg": "image/jpeg"}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = "SpotP"
+
+    def log_message(self, *args):
+        pass
+
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").lower()
+        return host in (f"127.0.0.1:{APP.port}", f"localhost:{APP.port}")   # blocks other websites' tricks
+
+    def _send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; img-src 'self' data: https://i.scdn.co; style-src 'self' 'unsafe-inline'; "
+                         "script-src 'self' 'unsafe-inline'; connect-src 'self'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if not self._host_ok():
+            return self._send(403, {"error": "forbidden"})
+        path = urllib.parse.urlparse(self.path).path
+        if path in ("/", "/index.html"):
+            path = "/index.html"
+        name = os.path.basename(path)                    # files from ui\ only, no folders
+        full = os.path.join(UI_DIR, name)
+        ext = os.path.splitext(name)[1].lower()
+        if not name or ext not in STATIC_TYPES or not os.path.isfile(full):
+            return self._send(404, {"error": "not found"})
+        with open(full, "rb") as f:
+            self._send(200, f.read(), STATIC_TYPES[ext])
+
+    def do_POST(self):
+        if not self._host_ok() or not secrets.compare_digest(self.headers.get("X-SpotP-Key", ""), APP.key):
+            return self._send(403, {"error": "forbidden"})
+        method = urllib.parse.urlparse(self.path).path.rsplit("/", 1)[-1]
+        fn = API_METHODS.get(method) if self.path.startswith("/api/") else None
+        if not fn:
+            return self._send(404, {"error": "unknown"})
+        try:
+            n = min(int(self.headers.get("Content-Length") or 0), 2_000_000)
+            args = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            if not isinstance(args, dict):
+                args = {}
+            self._send(200, fn(args))
+        except Exception as e:
+            self._send(200, {"ok": False, "error": friendly(e)})
+
+
+def start_server():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    APP.port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def app_url():
+    return f"http://127.0.0.1:{APP.port}/#key={APP.key}"
+
+
+# ----------------------------------------------------------------- window ---
+def _find_browser():
+    names = ["msedge", "chrome", "google-chrome", "chromium", "chromium-browser", "brave"]
+    if IS_WINDOWS:
+        roots = [os.environ.get(v, "") for v in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+        for root in roots:
+            for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+                p = os.path.join(root, rel)
+                if root and os.path.isfile(p):
+                    return p
+    for n in names:
+        p = shutil.which(n)
+        if p:
+            return p
+    return None
+
+
+def open_window(url=None):
+    url = url or app_url()
+    if os.environ.get("SPOTP_NO_WINDOW"):              # tests only
+        return
+    browser = _find_browser()
+    if browser:
+        profile = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache"), "SpotP", "window")
+        os.makedirs(profile, exist_ok=True)
+        try:
+            subprocess.Popen([browser, f"--app={url}", "--window-size=1180,800", f"--user-data-dir={profile}",
+                              "--no-first-run", "--no-default-browser-check", "--disable-extensions"],
+                             creationflags=NO_WINDOW)
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)                                # last resort: a normal browser tab
+
+
+LOG_FILE = os.path.join(HERE, "SpotP_App.log")
+
+
+JOBS_LOG = os.path.join(HERE, "SpotP_jobs.log")
+
+
+def save_job_log(job):
+    """Keeps the details of the last jobs in SpotP_jobs.log (newest at the end, file kept small)."""
+    try:
+        res = job.result if isinstance(job.result, dict) else {}
+        summary = (job.error or {}).get("message") if job.error else \
+            ", ".join(f"{k}={v}" for k, v in res.items() if k in ("tracks", "requested", "name", "dry_run"))
+        block = (f"==== {time.strftime('%Y-%m-%d %H:%M:%S')}  {job.title}  ({'failed' if job.error else 'done'})\n"
+                 f"{summary}\n" + "\n".join(job.lines) + "\n")
+        old = ""
+        if os.path.isfile(JOBS_LOG):
+            with open(JOBS_LOG, encoding="utf-8", errors="replace") as f:
+                old = f.read()[-200_000:]
+        with open(JOBS_LOG, "w", encoding="utf-8") as f:
+            f.write(old + block)
+    except Exception:
+        pass
+
+
+def log_error(what):
+    """Problems the user can't see (no console with pythonw) go to SpotP_App.log."""
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + what + "\n" + traceback.format_exc() + "\n")
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------- tray ---
+def run_tray():
+    """Tray icon with a right-click menu. Returns False if the tray can't be shown."""
+    try:
+        import pystray
+        from PIL import Image
+    except Exception:
+        log_error("Tray icon not available (pystray/Pillow missing).")
+        return False
+
+    def job(fn):
+        return lambda icon, item: fn()
+
+    menu = pystray.Menu(
+        pystray.MenuItem("Open SpotP", job(open_window), default=True),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Refresh all playlists", job(APP.build_all)),
+        pystray.MenuItem("Back up now", job(APP.backup)),
+        pystray.MenuItem("Open backups folder", job(lambda: APP.open("backups"))),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Support SpotP", job(lambda: open_window(app_url() + "&page=support"))),
+        pystray.MenuItem("Quit SpotP", job(APP.shutdown)),
+    )
+    try:
+        image = Image.open(ICON_PNG)
+        APP.tray = pystray.Icon("SpotP", image, "SpotP - playlist manager", menu)
+        APP.tray.run()                                  # blocks until Quit
+        return True
+    except Exception:
+        log_error("Tray icon failed.")
+        APP.tray = None
+        return False
+
+
+# ------------------------------------------------------------ single copy ---
+def already_running():
+    """If SpotP already runs, ask it to open its window and return True."""
+    info = read_json(INSTANCE_FILE, None)
+    if not isinstance(info, dict):
+        return False
+    try:
+        base = f"http://127.0.0.1:{int(info['port'])}"
+        r = requests.post(base + "/api/ping", headers={"X-SpotP-Key": info["key"]}, timeout=2)
+        if r.status_code == 200 and r.json().get("app") == "SpotP":
+            open_window(f"{base}/#key={info['key']}")
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def main():
+    if already_running():
+        return 0
+    sys.stdout = _JobOutput(sys.stdout)
+    start_server()
+    SpotP.write_json(INSTANCE_FILE, {"port": APP.port, "key": APP.key, "pid": os.getpid()})
+    try:
+        open_window()
+        if not run_tray():                              # no tray available: keep running until Quit in the app
+            APP.quit_event.wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        _remove(INSTANCE_FILE)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

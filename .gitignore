@@ -1,0 +1,28 @@
+# Your sign-ins and Client ID: never upload these
+.spotify_token.json
+SpotP_settings.json
+ytm_browser.json
+# Your data, state and logs
+backups/
+playlist_state.json
+ytm_state.json
+ytm_cache.json
+SpotP_log.txt
+__pycache__/
+*.tmp
+dryrun.txt
+app_instance.json
+# Personal playlists and covers (not part of SpotP itself; only the template is shared)
+playlists/*
+!playlists/_template.json
+covers/
+# Personal scratch files
+why.txt
+ytm.txt
+ytm_copy.txt
+.10_files
+SpotP_App.log
+versions/
+SpotP_jobs.log
+artist_cache.json
+spotify_pause.json

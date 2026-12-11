@@ -1,0 +1,6 @@
+requests>=2.28
+# YouTube Music / SimpMusic copy
+ytmusicapi>=1.10
+# Tray icon and its picture
+pystray>=0.19
+pillow>=10

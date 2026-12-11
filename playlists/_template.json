@@ -1,0 +1,22 @@
+{
+  "playlist_name": "My New Playlist",
+  "description": "Auto-updated by SpotP.",
+  "public": false,
+  "cover_image": "",
+  "max_tracks": 50,
+  "results_per_search": 30,
+  "max_per_artist": 2,
+  "skip_explicit": false,
+  "min_minutes": 1.5,
+  "max_minutes": 8,
+  "shuffle": true,
+  "market": "US",
+  "searches": [
+    "genre:lo-fi",
+    "chill beats"
+  ],
+  "always_include": [],
+  "never_include_words": [
+    "karaoke"
+  ]
+}

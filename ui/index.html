@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SpotP</title>
+<link rel="icon" href="icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* SpotP - clean Windows 11-style look. Light/dark follows the Windows setting. */
+:root{
+  color-scheme:light dark;
+  --bg:#f3f3f3; --side:#ebebeb; --card:#ffffff; --card2:#f9f9f9; --line:#e0e0e0; --line2:#d1d1d1;
+  --text:#1b1b1b; --muted:#5f5f5f; --accent:#0067c0; --accent-h:#1975c5; --accent-soft:rgba(0,103,192,.09); --on-accent:#fff;
+  --ok:#0f7b0f; --ok-soft:#dff6dd; --warn:#9d5d00; --warn-soft:#fff4ce; --bad:#c42b1c; --bad-soft:#fde7e9;
+  --input:#ffffff; --shadow:0 2px 6px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.08); --radius:8px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#202020; --side:#1c1c1c; --card:#2b2b2b; --card2:#323232; --line:#3a3a3a; --line2:#454545;
+    --text:#ffffff; --muted:#c5c5c5; --accent:#4cc2ff; --accent-h:#62cbff; --accent-soft:rgba(76,194,255,.12); --on-accent:#000;
+    --ok:#6ccb5f; --ok-soft:#393d1b; --warn:#fce100; --warn-soft:#433519; --bad:#ff99a4; --bad-soft:#442726;
+    --input:#1f1f1f; --shadow:0 2px 6px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+  }
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--text);background:var(--bg);overflow:hidden;font-size:14px;line-height:1.45}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:var(--accent)}
+.app{display:grid;grid-template-columns:240px 1fr;height:100vh}
+/* sidebar */
+.side{background:var(--side);display:flex;flex-direction:column;padding:16px 10px}
+.brand{display:flex;align-items:center;gap:12px;padding:6px 10px 20px}
+.brand img{width:32px;height:32px}
+.brand b{font-size:17px;font-weight:600;display:block}
+.brand small{display:block;color:var(--muted);font-size:12px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{position:relative;display:flex;align-items:center;gap:12px;border:none;background:none;padding:9px 12px;border-radius:6px;text-align:left;font-size:14px;color:var(--text)}
+.nav button svg{width:18px;height:18px;flex:none;opacity:.85}
+.nav button:hover{background:rgba(127,127,127,.1)}
+.nav button.on{background:rgba(127,127,127,.14);font-weight:600}
+.nav button.on::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:3px;background:var(--accent)}
+.side .spacer{flex:1}
+.status{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:6px;padding:10px 12px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--line2)}
+.dot.ok{background:var(--ok)}
+.dot.no{background:var(--bad)}
+/* main */
+main{overflow:auto;padding:28px 36px 160px}
+h1{font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;font-size:28px;font-weight:600;margin:0 0 6px}
+.sub{color:var(--muted);margin:0 0 22px;max-width:760px}
+h2{font-size:16px;font-weight:600;margin:0 0 12px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.muted{color:var(--muted)}
+.small{font-size:12.5px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+/* buttons */
+.btn{border:1px solid var(--line2);background:var(--card2);padding:7px 14px;border-radius:6px;font-weight:500;font-size:14px;display:inline-flex;align-items:center;gap:8px;min-height:32px}
+.btn:hover{background:var(--card);border-color:var(--muted)}
+.btn:active{opacity:.85}
+.btn:focus-visible,.nav button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.primary:hover{background:var(--accent-h);border-color:var(--accent-h)}
+.btn.cyan{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+.btn.cyan:hover{border-color:var(--accent)}
+.btn.big{padding:9px 20px;font-size:14px;min-height:38px}
+.btn.ghost{background:none;border-color:transparent}
+.btn.ghost:hover{background:rgba(127,127,127,.1)}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn svg{width:16px;height:16px}
+/* playlist cards */
+.pl{display:flex;flex-direction:column;gap:12px}
+.pl-top{display:flex;gap:14px;align-items:center}
+.tile{width:48px;height:48px;border-radius:8px;flex:none;display:grid;place-items:center;font-weight:600;font-size:20px;background:var(--accent-soft);color:var(--accent)}
+.pl h3{margin:0;font-size:15px;font-weight:600;line-height:1.3}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12px;padding:2px 9px;border-radius:99px;background:var(--card2);border:1px solid var(--line)}
+.badge{font-size:11px;padding:1px 8px;border-radius:99px;border:1px solid var(--line2);color:var(--muted)}
+.badge.pub{color:var(--ok);border-color:var(--ok)}
+.pl .actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
+.empty{text-align:center;padding:40px 20px;color:var(--muted)}
+.empty h2{color:var(--text)}
+/* forms */
+label{display:block;font-weight:600;margin:14px 0 6px;font-size:13.5px}
+input[type=text],input[type=number],input[type=time],textarea,select{
+  width:100%;background:var(--input);border:1px solid var(--line2);border-bottom-color:var(--muted);color:var(--text);border-radius:6px;padding:8px 10px;font:inherit}
+input:focus,textarea:focus,select:focus{outline:none;border-bottom:2px solid var(--accent)}
+textarea{min-height:130px;resize:vertical}
+textarea.secret{-webkit-text-security:disc;font-family:monospace}
+input[type=range]{accent-color:var(--accent)}
+.hint{color:var(--muted);font-size:12.5px;margin-top:5px}
+.switch{display:inline-flex;align-items:center;gap:12px;cursor:pointer;font-weight:400;margin:12px 0 0;user-select:none}
+.switch input{display:none}
+.switch span{width:40px;height:20px;border-radius:99px;border:1px solid var(--muted);position:relative;transition:.15s;flex:none;background:transparent}
+.switch span::after{content:"";position:absolute;width:12px;height:12px;border-radius:50%;background:var(--muted);top:3px;left:4px;transition:.15s}
+.switch input:checked+span{background:var(--accent);border-color:var(--accent)}
+.switch input:checked+span::after{left:23px;background:var(--on-accent)}
+/* steps */
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps>li{counter-increment:s;position:relative;padding:3px 0 16px 42px}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:13px;
+  background:var(--accent-soft);color:var(--accent)}
+.steps>li.done::before{content:"✓";background:var(--ok-soft);color:var(--ok)}
+kbd{background:var(--card2);border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 6px;font-size:12px;font-family:inherit}
+.support-btns{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.btc{align-items:center;gap:8px;flex-wrap:nowrap}
+.btc code{flex:1;word-break:break-all;padding:6px 8px;user-select:all}
+code{background:var(--card2);border:1px solid var(--line);padding:1px 6px;border-radius:4px;font-size:12.5px;font-family:Consolas,monospace}
+.copy{margin-left:6px;padding:2px 10px;font-size:12.5px;min-height:26px}
+.warn{border:1px solid var(--line);border-left:3px solid var(--warn);background:var(--warn-soft);padding:10px 14px;border-radius:6px;margin:12px 0}
+.warn.red{border-left-color:var(--bad);background:var(--bad-soft)}
+.ok-box{border:1px solid var(--line);border-left:3px solid var(--ok);background:var(--ok-soft);padding:10px 14px;border-radius:6px;margin:12px 0}
+.yes{color:var(--ok);font-weight:700;margin-right:6px}.no{color:var(--bad);font-weight:700;margin-right:6px}
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{color:var(--muted);font-weight:600;text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);font-size:12px}
+td{padding:8px 10px;border-bottom:1px solid var(--line)}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.check{width:16px;height:16px;accent-color:var(--accent)}
+/* job panel */
+.dock{position:fixed;left:260px;right:20px;bottom:16px;background:var(--card);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow);padding:14px 18px;display:none;max-height:42vh;overflow:auto;z-index:20}
+.dock.show{display:block}
+.dock-head{display:flex;align-items:center;gap:12px}
+.dock-head h3{margin:0;font-size:14.5px;font-weight:600;flex:1}
+.prog{height:4px;border-radius:99px;background:var(--line);overflow:hidden;margin:12px 0 6px}
+.prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
+.prog.busy i{width:30%;animation:slide 1.4s infinite ease-in-out}
+@keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
+.log{background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-family:Consolas,monospace;font-size:12px;color:var(--muted);max-height:170px;overflow:auto;white-space:pre-wrap;margin-top:10px}
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--accent);animation:r .9s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+.songs{columns:2;column-gap:24px;font-size:13px;margin:10px 0 0;padding-left:22px}
+.songs li{break-inside:avoid;margin-bottom:3px}
+/* dialogs */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;place-items:center;z-index:40;padding:20px}
+.modal.show{display:grid}
+.modal .box{width:min(620px,100%);max-height:90vh;overflow:auto;background:var(--card);border:1px solid var(--line2);border-radius:8px;padding:24px;box-shadow:var(--shadow)}
+.modal h2{font-size:20px}
+.modal .foot{display:flex;justify-content:flex-end;gap:8px;margin:22px -24px -24px;padding:16px 24px;background:var(--card2);border-top:1px solid var(--line);border-radius:0 0 8px 8px}
+.setup .box{width:min(740px,100%)}
+.toast{position:fixed;top:16px;right:20px;background:var(--card);border:1px solid var(--line2);border-left:3px solid var(--accent);border-radius:6px;padding:10px 14px;z-index:60;box-shadow:var(--shadow);display:none;max-width:420px}
+.toast.show{display:block}
+.toast.bad{border-left-color:var(--bad)}
+.page{display:none}.page.on{display:block}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:1000px){.two{grid-template-columns:1fr}.songs{columns:1}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><img src="icon.png" alt=""><div><b>SpotP</b><small>Playlist manager</small></div></div>
+    <nav class="nav" id="nav">
+      <button data-page="playlists" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h13M3 12h13M3 18h8"/><circle cx="18" cy="17" r="3"/><path d="M21 17V5l-3 1"/></svg>My Playlists</button>
+      <button data-page="backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v3h16v-3"/></svg>Backup</button>
+      <button data-page="youtube"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>YouTube Music</button>
+      <button data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Settings</button>
+      <button data-page="support"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h13v5a5 5 0 01-5 5H9a5 5 0 01-5-5z"/><path d="M17 9h1.5a2.5 2.5 0 010 5H17"/><path d="M8 3v2M12 3v2"/></svg>Support SpotP</button>
+    </nav>
+    <div class="spacer"></div>
+    <div class="status" id="status"></div>
+  </aside>
+
+  <main>
+    <!-- ================= PLAYLISTS ================= -->
+    <section class="page on" id="page-playlists">
+      <h1>My playlists</h1>
+      <p class="sub">Each playlist picks songs from the artists you choose and puts them in your Spotify account. Click <b>Refresh</b> for a fresh mix any time.</p>
+      <div class="bar">
+        <button class="btn primary big" onclick="editPlaylist()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>New playlist</button>
+        <button class="btn" onclick="run('build_all')">Refresh all</button>
+      </div>
+      <div class="grid" id="pl-list"></div>
+    </section>
+
+    <!-- ================= BACKUP ================= -->
+    <section class="page" id="page-backup">
+      <h1>Backup</h1>
+      <p class="sub">Saves every playlist you made, your collaborative playlists and your Liked Songs to a folder on this PC. The backup is also what SpotP copies to YouTube Music.</p>
+      <div class="bar"><button class="btn primary big" onclick="run('backup')">Back up now</button>
+        <button class="btn" onclick="api('open',{what:'backups'})">Open backups folder</button></div>
+      <div id="backup-info"></div>
+      <div class="card">
+        <h2>Good to know</h2>
+        <p class="muted small" style="line-height:1.6;margin:0">Spotify only lets apps read the songs of playlists <b>you</b> made or collaborate on. Playlists by other people that you follow are saved as a name and link only.
+        To fully back up one of those: open it in Spotify, press <kbd>Ctrl</kbd>+<kbd>A</kbd>, right-click &gt; <b>Add to playlist</b> &gt; <b>New playlist</b>, then back up again.</p>
+      </div>
+    </section>
+
+    <!-- ================= YOUTUBE ================= -->
+    <section class="page" id="page-youtube">
+      <h1>YouTube Music &amp; SimpMusic</h1>
+      <p class="sub">Copies your backed-up playlists to your YouTube Music account. SimpMusic shows them too once you sign in there with the same Google account. Nothing is ever deleted.</p>
+      <div id="yt-body"></div>
+    </section>
+
+    <!-- ================= SETTINGS ================= -->
+    <section class="page" id="page-settings">
+      <h1>Settings</h1>
+      <p class="sub">Everything SpotP saves stays on this PC: your sign-ins, playlists and backups.</p>
+      <div class="two">
+        <div class="card"><h2>Automatic weekly updates</h2><div id="sched"></div></div>
+        <div class="card"><h2>Connection</h2>
+          <p class="muted small">Not working? This tests Spotify step by step and shows what works.</p>
+          <div class="row"><button class="btn cyan" onclick="run('check')">Check connection</button>
+          <button class="btn" onclick="openSetup()">Setup again</button></div>
+        </div>
+        <div class="card"><h2>Accounts</h2><div id="accounts"></div></div>
+        <div class="card"><h2>SpotP</h2>
+          <p class="muted small" id="about"></p>
+          <div class="row"><button class="btn cyan" onclick="api('shortcut').then(d=>{if(d.ok)toast('SpotP icon added to your desktop.')})">Create desktop shortcut</button>
+          <button class="btn" onclick="api('open',{what:'folder'})">Open SpotP folder</button>
+          <button class="btn danger" onclick="confirmBox('Quit SpotP?','The window and the tray icon close. Scheduled weekly updates still run.',()=>api('quit').then(()=>document.body.innerHTML='<div class=empty><h2>SpotP has closed.</h2><p>You can close this window.</p></div>'))">Quit SpotP</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SUPPORT ================= -->
+    <section class="page" id="page-support">
+      <h1>Support SpotP</h1>
+      <p class="sub">SpotP is free, with no ads and no tracking. If it helps you, you can help keep it going.</p>
+      <div class="two">
+        <div class="card"><h2>Donate</h2>
+          <div class="support-btns">
+            <button class="btn cyan" onclick="api('open',{what:'coffee'})">☕ Buy me a coffee</button>
+            <button class="btn" onclick="api('open',{what:'card'})">💳 Donate by card <span class="muted small">(Square)</span></button>
+          </div>
+          <p class="muted small" style="margin:14px 0 6px">₿ Bitcoin</p>
+          <div class="row btc"><code id="btc">3KTYCLkBbWiJEiszsNtQheNNH8Gmxtk2LE</code>
+            <button class="btn" onclick="copyText($('#btc').textContent)">Copy</button></div>
+        </div>
+        <div class="card"><h2>Made by skyDev</h2>
+          <p class="muted small">Ideas, problems or other apps: find them here.</p>
+          <div class="row"><button class="btn" onclick="api('open',{what:'anti_ripple'})">Anti Ripple website</button>
+          <button class="btn" onclick="api('open',{what:'github'})">skyDev on GitHub</button></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- job dock -->
+<div class="dock" id="dock"></div>
+<!-- modal + toast -->
+<div class="modal" id="modal"><div class="box" id="modal-box"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const KEY = new URLSearchParams(location.hash.slice(1)).get("key") || "";
+let S = null, polling = null, page = "playlists", lastJobShown = null;
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function api(method, args = {}) {
+  try {
+    const r = await fetch("/api/" + method, {method: "POST", headers: {"X-SpotP-Key": KEY, "Content-Type": "application/json"}, body: JSON.stringify(args)});
+    if (r.status === 403) { fatal("This window is out of date. Close it and open SpotP again."); return {ok:false}; }
+    const d = await r.json();
+    if (d && d.ok === false && d.error) toast(d.error.message + (d.error.tip ? " " + d.error.tip : ""), true);
+    return d;
+  } catch (e) { fatal("SpotP isn't running any more. Start it again with Start_SpotP."); return {ok:false}; }
+}
+function fatal(msg){ document.querySelector("main").innerHTML = `<div class="empty"><h2>${esc(msg)}</h2></div>`; clearInterval(polling); }
+let toastT;
+function toast(msg, bad=false){ const t=$("#toast"); t.textContent=msg; t.className="toast show"+(bad?" bad":""); clearTimeout(toastT); toastT=setTimeout(()=>t.className="toast",6000); }
+function openU(el){ api('open',{what:el.dataset.u}); }
+function copyText(t){ navigator.clipboard.writeText(t).then(()=>toast("Copied: "+t)); }
+
+/* ---------------- navigation */
+document.querySelectorAll("#nav button").forEach(b => b.onclick = () => show(b.dataset.page));
+function show(p){ page=p; document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("on",b.dataset.page===p));
+  document.querySelectorAll(".page").forEach(s=>s.classList.toggle("on",s.id==="page-"+p)); render(); }
+
+/* ---------------- state */
+async function refresh(){ const d = await api("state"); if (!d || d.ok===false) return; S = d; render(); if (S.job && S.job.running && !polling) startPolling(); }
+function drawStatus(){
+  $("#status").innerHTML =
+    `<div><span class="dot ${S.spotify?"ok":"no"}"></span>Spotify ${S.spotify?"connected":"not connected"}</div>
+     <div><span class="dot ${S.youtube?"ok":"no"}"></span>YouTube Music ${S.youtube?"connected":"not connected"}</div>
+     <div style="opacity:.7">SpotP ${esc(S.version)}</div>`;
+}
+function render(){
+  if (!S) return;
+  drawStatus();
+  drawPlaylists(); drawBackup(); drawYouTube(); drawSettings();
+  if ((!S.client_id || !S.spotify) && !setupShownOnce){ setupShownOnce = true; openSetup(); }
+}
+let setupShownOnce = false;
+
+/* ---------------- playlists */
+function drawPlaylists(){
+  const el = $("#pl-list");
+  if (!S.playlists.length){ el.innerHTML = `<div class="card empty" style="grid-column:1/-1"><h2>No playlists yet</h2><p>Click <b>New playlist</b>, give it a name and a few artists you like.</p></div>`; return; }
+  el.innerHTML = S.playlists.map(p => {
+    if (p.error) return `<div class="card pl"><h3>${esc(p.key)}</h3><div class="warn red small">${esc(p.error)}</div><div class="actions"><button class="btn danger" data-k="${esc(p.key)}" data-n="${esc(p.key)}" onclick="delPlaylist(this.dataset.k,this.dataset.n)">Delete</button></div></div>`;
+    const shown = p.artists.slice(0,6).map(a=>`<span class="chip">${esc(a)}</span>`).join("") + (p.artists.length>6?`<span class="chip">+${p.artists.length-6} more</span>`:"");
+    return `<div class="card pl">
+      <div class="pl-top"><div class="tile">${esc((p.name||"?").trim()[0].toUpperCase())}</div>
+        <div><h3>${esc(p.name)}</h3><div class="row small muted" style="margin-top:4px">${p.songs} songs · ${plural(p.artists.length || p.searches, p.artists.length?"artist":"search", p.artists.length?"artists":"searches")} <span class="badge ${p.public?"pub":""}">${p.public?"Public":"Private"}</span></div></div></div>
+      <div class="chips">${shown}</div>
+      <div class="small muted">${p.url ? "On Spotify" + (p.updated? " · updated " + ago(p.updated):"") : "Not on Spotify yet. Click Refresh to make it."}</div>
+      <div class="actions">
+        <button class="btn primary" data-k="${esc(p.key)}" onclick="run('build',{key:this.dataset.k})">Refresh</button>
+        <button class="btn" data-k="${esc(p.key)}" onclick="run('build',{key:this.dataset.k,dry:true})">Preview songs</button>
+        ${p.url?`<button class="btn cyan" data-u="${esc(p.url)}" onclick="openU(this)">Open in Spotify</button>`:""}
+        <button class="btn ghost" data-k="${esc(p.key)}" onclick="editPlaylist(this.dataset.k)">Edit</button>
+        <button class="btn ghost danger" data-k="${esc(p.key)}" data-n="${esc(p.name)}" onclick="delPlaylist(this.dataset.k,this.dataset.n)">Delete</button>
+      </div></div>`;
+  }).join("");
+}
+function plural(n, one, many){ return `${n} ${n===1?one:many}`; }
+function ago(ts){ const s=Date.now()/1000-ts; if(s<120)return "just now"; if(s<3600)return Math.round(s/60)+" min ago"; if(s<86400)return Math.round(s/3600)+" h ago"; return Math.round(s/86400)+" days ago"; }
+
+async function editPlaylist(key){
+  let p = {name:"", artists:[], songs:50, public:false, skip_explicit:false, originals_only:true, description:""};
+  if (key){ const d = await api("playlist_detail",{key}); if (!d.ok) return; p = d; }
+  modal(`<h2>${key?"Edit playlist":"New playlist"}</h2>
+    <label for="f-name">Name</label><input type="text" id="f-name" maxlength="90" value="${esc(p.name)}" placeholder="e.g. Evening Jazz">
+    <label for="f-art">Artists to pick songs from</label>
+    <textarea id="f-art" placeholder="One artist per line, for example:&#10;Norah Jones&#10;Gregory Porter&#10;Diana Krall">${esc(p.artists.join("\n"))}</textarea>
+    <div class="hint">Write the names exactly as Spotify shows them. SpotP reads each artist's albums and singles and picks a fresh mix from them.</div>
+    ${p.other_searches && p.other_searches.length ? `<div class="hint">This playlist also has ${p.other_searches.length} other search(es) from its file; they're kept.</div>`:""}
+    <label for="f-songs">Number of songs: <span id="f-songs-v">${p.songs}</span></label>
+    <input type="range" id="f-songs" min="10" max="300" step="5" value="${Math.min(300,p.songs)}" oninput="$('#f-songs-v').textContent=this.value" style="width:100%">
+    <label class="switch"><input type="checkbox" id="f-pub" ${p.public?"checked":""}><span></span>Public (anyone can find and follow it)</label><br>
+    <label class="switch"><input type="checkbox" id="f-orig" ${p.originals_only?"checked":""}><span></span>Original versions only</label>
+    <div class="hint" style="margin-left:52px">Leaves out live, demo, rough mix, remix, instrumental and edit versions and compilations. Remasters are kept.</div>
+    <label class="switch"><input type="checkbox" id="f-exp" ${p.skip_explicit?"checked":""}><span></span>Leave out explicit songs</label>
+    <div class="foot"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary" id="f-save">Save</button></div>`);
+  $("#f-save").onclick = async () => {
+    const d = await api("save_playlist", {key: key||"", name: $("#f-name").value, artists: $("#f-art").value, songs: +$("#f-songs").value,
+      public: $("#f-pub").checked, skip_explicit: $("#f-exp").checked, originals_only: $("#f-orig").checked, description: p.description});
+    if (d.ok){ closeModal(); await refresh(); toast(key ? "Saved." : "Playlist added. Click Refresh to put it on Spotify."); }
+  };
+  setTimeout(()=>$("#f-name").focus(), 50);
+}
+function delPlaylist(key, name){
+  confirmBox(`Delete "${name}" from SpotP?`, "SpotP stops updating it. The playlist on Spotify stays; delete it there yourself if you want it gone.",
+    async () => { const d = await api("delete_playlist",{key}); if (d.ok){ toast("Deleted from SpotP."); refresh(); } });
+}
+
+/* ---------------- backup */
+function drawBackup(){
+  const b = S.backup, el = $("#backup-info");
+  if (!b){ el.innerHTML = `<div class="card empty"><h2>No backup yet</h2><p>Click <b>Back up now</b>. It takes a minute or two.</p></div>`; return; }
+  el.innerHTML = `<div class="card"><h2>Last backup: ${esc(nice(b.made))}</h2>
+    <p class="muted" style="margin:0 0 12px">${b.playlists.length} playlists · ${b.songs} songs${b.followed?` · ${b.followed} followed playlists (links only)`:""}</p>
+    <table><tr><th>Playlist</th><th style="text-align:right">Songs</th></tr>
+    ${b.playlists.map(p=>`<tr><td>${esc(p.name)}</td><td class="num">${p.songs}</td></tr>`).join("")}</table></div>`;
+}
+function nice(iso){ if(!iso) return "?"; const d=new Date(iso); return isNaN(d)? iso : d.toLocaleString([], {dateStyle:"medium", timeStyle:"short"}); }
+
+/* ---------------- youtube */
+function drawYouTube(){
+  const el = $("#yt-body");
+  const typed = $("#yt-headers") && $("#yt-headers").value;
+  if (typed) return;                                   // don't wipe what the user is pasting
+  const unticked = new Set([...document.querySelectorAll(".yt-pick:not(:checked)")].map(c=>c.value));
+  if (!S.youtube_helper){ el.innerHTML = `<div class="warn red">The YouTube Music helper isn't installed. Close SpotP and start it again with <b>Start_SpotP</b>; it installs what's missing.</div>`; return; }
+  if (!S.youtube){ el.innerHTML = ytSignIn(); return; }
+  const b = S.backup;
+  if (!b){ el.innerHTML = `<div class="ok-box">YouTube Music is connected.</div><div class="card empty"><h2>Make a backup first</h2><p>SpotP copies from your latest backup.</p><button class="btn primary" onclick="show('backup')">Go to Backup</button></div>`; return; }
+  el.innerHTML = `<div class="ok-box">YouTube Music is connected. Backup from ${esc(nice(b.made))}.</div>
+    <div class="card"><h2>Pick the playlists to copy</h2>
+    <table><tr><th style="width:36px"><input type="checkbox" class="check" id="yt-all" checked onclick="document.querySelectorAll('.yt-pick').forEach(c=>c.checked=this.checked)"></th><th>Playlist</th><th style="text-align:right">Songs</th><th>On YouTube Music</th></tr>
+    ${b.playlists.filter(p=>p.songs).map(p=>`<tr><td><input type="checkbox" class="check yt-pick" value="${esc(p.id)}" ${unticked.has(p.id)?"":"checked"}></td><td>${esc(p.liked?"Liked Songs (from Spotify)":p.name)}</td><td class="num">${p.songs}</td>
+      <td>${p.youtube?`<button class="btn cyan copy" data-u="${esc(p.youtube)}" onclick="openU(this)">Open</button>`:`<span class="muted small">not yet</span>`}</td></tr>`).join("")}</table>
+    <div class="row" style="margin-top:16px"><button class="btn" onclick="ytCopy(true)">Check matches first</button>
+    <button class="btn primary big" onclick="ytCopy(false)">Copy to YouTube Music</button></div>
+    <p class="hint">Copying 800 songs takes about 15 minutes the first time (each song is looked up). After that it's quick. You can stop it any time and carry on later.</p></div>
+    <div class="two">
+      <div class="card"><h2>Get them in SimpMusic</h2><ol class="steps"><li>Open <b>SimpMusic</b> on your phone.</li><li>Go to <b>Settings &gt; YouTube Account &gt; Add an account</b> and sign in with the same Google account.</li><li>Open <b>Library</b>. Your playlists are there.</li></ol></div>
+      <div class="card"><h2>Playlist covers</h2><p class="muted small" style="line-height:1.6">YouTube Music doesn't let apps set covers, so it shows the first song's picture. To use your own: open the playlist on music.youtube.com, click the <b>pencil</b> on the cover and upload the picture.</p>
+      <button class="btn" onclick="api('open',{what:'covers'})">Open covers folder</button></div>
+    </div>
+    <div class="row"><button class="btn ghost danger small" onclick="confirmBox('Sign out of YouTube Music in SpotP?','SpotP forgets the sign-in. Your playlists on YouTube stay.',()=>api('ytm_signout').then(refresh))">Sign out of YouTube Music</button></div>`;
+}
+function ytCopy(dry){
+  const ids = [...document.querySelectorAll(".yt-pick:checked")].map(c=>c.value);
+  run("ytm_copy", {ids, dry});
+}
+function ytSignIn(){
+  return `<div class="card"><h2>Connect YouTube Music (once)</h2>
+  <p class="muted small" style="margin-top:0">YouTube Music has no "Sign in" button for apps, so SpotP needs a copy of your browser's sign-in details. Follow these steps once; it takes about 2 minutes.</p>
+  <div class="warn red"><b>Keep this text private.</b> It works like a password. Only paste it into SpotP below, never into a chat, email or screenshot.</div>
+  <ol class="steps">
+    <li><b>Pause your ad blocker</b> (uBlock Origin and similar) for music.youtube.com: click its icon &gt; the big power button. Blockers can hide what you need in step 4. You can turn it back on afterwards.</li>
+    <li><button class="btn cyan copy" onclick="api('open',{what:'ytm'})">Open YouTube Music</button> in your normal browser and make sure you're <b>signed in</b>.</li>
+    <li>Press <kbd>F12</kbd>. A panel opens. Click the <b>Network</b> tab, and type <code>browse</code> in its filter box.</li>
+    <li>On the YouTube Music page, click <b>Library</b>. A line named <b>browse</b> appears in the panel. Click it.</li>
+    <li>On the right, find <b>Request Headers</b> and turn on its <b>Raw</b> switch (Firefox), or just select the text under it (Chrome/Edge).</li>
+    <li>Click inside that text, press <kbd>Ctrl</kbd>+<kbd>A</kbd> then <kbd>Ctrl</kbd>+<kbd>C</kbd>.</li>
+    <li>Click in the box below and press <kbd>Ctrl</kbd>+<kbd>V</kbd>. (The text is hidden for your safety.)</li>
+  </ol>
+  <textarea id="yt-headers" class="secret" placeholder="Paste here with Ctrl+V"></textarea>
+  <div class="row" style="margin-top:12px"><button class="btn primary big" onclick="ytSave()">Save sign-in</button></div></div>`;
+}
+async function ytSave(){
+  const d = await api("ytm_setup", {text: $("#yt-headers").value});
+  if (d.ok){ toast("YouTube Music is connected."); $("#yt-headers").value=""; refresh(); }
+}
+
+/* ---------------- settings */
+const DAYS = [["MON","Monday"],["TUE","Tuesday"],["WED","Wednesday"],["THU","Thursday"],["FRI","Friday"],["SAT","Saturday"],["SUN","Sunday"]];
+function drawSettings(){
+  $("#about").textContent = `Version ${S.version}. SpotP talks only to Spotify and YouTube Music. All code is readable in the SpotP folder.`;
+  if (!S.windows){ $("#sched").innerHTML = `<p class="muted small">Automatic updates are set up by SpotP on Windows. On Linux, see README.md (cron).</p>`; }
+  else $("#sched").innerHTML = ["refresh","backup"].map(k => `
+    <div style="margin-bottom:14px"><label class="switch" style="margin:0"><input type="checkbox" id="sch-${k}" ${S.schedule[k]?"checked":""} onchange="sched('${k}',this.checked)"><span></span>
+    ${k==="refresh"?"Refresh all playlists every week":"Back up every week"}</label>
+    <div class="row" style="margin:8px 0 0 54px"><select id="sch-${k}-day" style="width:150px">${DAYS.map(([v,n])=>`<option value="${v}" ${v===(k==="refresh"?"FRI":"SUN")?"selected":""}>${n}</option>`).join("")}</select>
+    <input type="time" id="sch-${k}-time" value="${k==="refresh"?"18:00":"12:00"}" style="width:130px"></div></div>`).join("") +
+    `<p class="hint">Runs even when SpotP is closed, as long as the PC is on. To change the day or time, switch it off and on again.</p>`;
+  $("#accounts").innerHTML = `
+    <div class="row" style="justify-content:space-between;margin-bottom:12px"><span><span class="dot ${S.spotify?"ok":"no"}"></span>Spotify</span>
+      ${S.spotify?`<button class="btn ghost small" onclick="confirmBox('Sign out of Spotify in SpotP?','You can sign in again from Setup.',()=>api('spotify_signout').then(refresh))">Sign out</button>`:`<button class="btn primary small" onclick="openSetup()">Set up</button>`}</div>
+    <div class="row" style="justify-content:space-between"><span><span class="dot ${S.youtube?"ok":"no"}"></span>YouTube Music</span>
+      ${S.youtube?`<button class="btn ghost small" onclick="confirmBox('Sign out of YouTube Music in SpotP?','Your playlists on YouTube stay.',()=>api('ytm_signout').then(refresh))">Sign out</button>`:`<button class="btn small" onclick="show('youtube')">Connect</button>`}</div>`;
+}
+async function sched(kind, on){
+  const d = await api("schedule",{kind,on,day:$(`#sch-${kind}-day`).value,time:$(`#sch-${kind}-time`).value});
+  if (d.ok) toast(on ? "Weekly update is on." : "Weekly update is off."); refresh();
+}
+
+/* ---------------- setup wizard */
+function openSetup(){
+  const redirect = "http://127.0.0.1:8888/callback";
+  modal(`<h2>Welcome to SpotP</h2>
+  <p class="muted" style="margin-top:0">A one-time setup so SpotP can make playlists in your Spotify account. About 5 minutes.</p>
+  <ol class="steps">
+    <li class="${S.client_id?"done":""}"><b>You need Spotify Premium.</b> Spotify only lets Premium accounts use personal apps like SpotP.
+      <button class="btn ghost copy" onclick="api('open',{what:'spotify_premium'})">About Premium</button></li>
+    <li class="${S.client_id?"done":""}"><b>Create your free Spotify app.</b> <button class="btn cyan copy" onclick="api('open',{what:'spotify_dev'})">Open Spotify Developer page</button><br>
+      Sign in, click <b>Create app</b>, and fill in:<br>
+      &nbsp;• App name: <code>SpotP</code> &nbsp;• Description: anything<br>
+      &nbsp;• Redirect URI: <code>${redirect}</code><button class="btn copy" onclick="copyText('${redirect}')">Copy</button> then click <b>Add</b><br>
+      &nbsp;• Tick <b>Web API</b>, accept the terms and <b>Save</b>.</li>
+    <li class="${S.client_id?"done":""}"><b>Paste your Client ID.</b> In your new app, open <b>Settings</b> and copy the <b>Client ID</b>.
+      <div class="row" style="margin-top:8px"><input type="text" id="cid" placeholder="32 letters and numbers" style="flex:1;font-family:monospace" maxlength="40">
+      <button class="btn primary" onclick="saveCid()">Save</button></div></li>
+    <li class="${S.spotify?"done":""}"><b>Sign in with Spotify.</b> Your browser opens Spotify; click <b>Agree</b>, then come back here.
+      <div class="row" style="margin-top:8px"><button class="btn primary" id="btn-login" ${S.client_id?"":"disabled"} onclick="run('spotify_login')">Sign in with Spotify</button></div></li>
+  </ol>
+  ${S.spotify?`<div class="ok-box">All set! SpotP is connected to Spotify.</div>`:""}
+  <div class="foot"><button class="btn ${S.spotify?"primary":"ghost"}" onclick="closeModal()">${S.spotify?"Start using SpotP":"Later"}</button></div>`, "setup");
+}
+async function saveCid(){ const d = await api("save_client_id",{client_id: $("#cid").value}); if (d.ok){ toast("Client ID saved."); await refresh(); openSetup(); } }
+
+/* ---------------- modal helpers */
+function modal(html, cls=""){ const m=$("#modal"); m.className="modal show "+cls; $("#modal-box").innerHTML=html; }
+function closeModal(){ $("#modal").className="modal"; }
+function confirmBox(title, text, yes){
+  modal(`<h2>${esc(title)}</h2><p class="muted">${esc(text)}</p><div class="foot"><button class="btn ghost" onclick="closeModal()">No</button><button class="btn primary" id="c-yes">Yes</button></div>`);
+  $("#c-yes").onclick = () => { closeModal(); yes(); };
+}
+document.addEventListener("keydown", e => { if (e.key==="Escape") closeModal(); });
+
+/* ---------------- jobs */
+async function run(method, args={}){
+  const d = await api(method, args);
+  if (d && d.ok){ if ($("#modal").classList.contains("setup") && method!=="spotify_login") closeModal(); startPolling(); }
+}
+function startPolling(){ clearInterval(polling); poll(); polling = setInterval(poll, 700); }
+async function poll(){
+  const d = await api("job"); if (!d || !d.job) return;
+  drawJob(d.job);
+  if (!d.job.running){ clearInterval(polling); polling=null; await refresh(); if (d.job.kind==="login" && $("#modal").classList.contains("setup")) openSetup(); }
+}
+let lastSongs = null;
+function showSongs(){
+  if (!lastSongs) return;
+  modal(`<h2>${esc(lastSongs.name)}</h2><p class="muted" style="margin-top:0">${lastSongs.songs.length} songs</p>
+    <ol class="songs" style="columns:1">${lastSongs.songs.map(s=>`<li>${esc(s.replace("(always include) ",""))}</li>`).join("")}</ol>
+    <div class="foot"><button class="btn primary" onclick="closeModal()">Close</button></div>`);
+}
+function fmt(sec){ if (sec==null) return ""; if (sec<60) return "less than a minute left"; return Math.round(sec/60)+" min left"; }
+function drawJob(j){
+  const dock = $("#dock"); dock.classList.add("show");
+  const pct = j.total ? Math.round(j.done/j.total*100) : 0;
+  let body = "";
+  if (j.running){
+    body = `<div class="prog ${j.total?"":"busy"}"><i style="width:${j.total?pct:35}%"></i></div>
+      <div class="row small muted" style="justify-content:space-between"><span>${esc(j.step||"Working...")}</span>
+      <span>${j.total?`${j.done} of ${j.total} · ${esc(fmt(j.eta))}`:""}</span></div>
+      ${j.kind==="login"?`<div class="warn">Your browser opened Spotify. Click <b>Agree</b> there, then come back.</div>`:""}`;
+  } else if (j.error){
+    body = `<div class="warn red"><b>${esc(j.error.message)}</b>${j.error.tip?`<br>${esc(j.error.tip)}`:""}</div>`;
+  } else body = result(j);
+  dock.innerHTML = `<div class="dock-head">${j.running?'<div class="spin"></div>':""}<h3>${esc(j.title)}${j.running?"":(j.error?" · stopped":" · done")}</h3>
+    ${j.running&&j.can_cancel?`<button class="btn danger" onclick="api('cancel')">Stop</button>`:""}
+    <button class="btn ghost small" onclick="toggleLog()">Details</button>
+    ${j.running?"":`<button class="btn ghost small" onclick="$('#dock').classList.remove('show')">Close</button>`}</div>
+    ${body}<div class="log" id="log" style="display:${logOpen?"block":"none"}">${esc(j.lines.join("\n"))||"(nothing yet)"}</div>`;
+  const lg=$("#log"); if (lg) lg.scrollTop=lg.scrollHeight;
+}
+let logOpen=false; function toggleLog(){ logOpen=!logOpen; const l=$("#log"); if(l) l.style.display=logOpen?"block":"none"; }
+function result(j){
+  const r = j.result || {};
+  if (j.kind==="login") return `<div class="ok-box">Signed in to Spotify.</div>`;
+  if (j.kind==="build"){
+    lastSongs = {name: r.name, songs: r.picked||[]};
+    const more = `<button class="btn copy" onclick="showSongs()">Show the ${r.tracks} songs</button>`;
+    const short = (r.requested && r.tracks < r.requested) ? `<div class="warn small">You asked for ${r.requested} songs, but Spotify only had ${r.tracks} different songs by these artists (duplicates, live copies and very short or long tracks are left out). Add more artists to get more songs.</div>` : "";
+    if (r.dry_run) return `<div class="ok-box">Preview: ${r.tracks} songs would go in <b>${esc(r.name)}</b>. Nothing was changed. Click <b>Refresh</b> to put them on Spotify. ${more}</div>${short}`;
+    return `<div class="ok-box">${r.created?"Created":"Refreshed"} <b>${esc(r.name)}</b> with ${r.tracks} songs.
+      <button class="btn cyan copy" data-u="${esc(r.url)}" onclick="openU(this)">Open in Spotify</button> ${more}</div>${short}`;
+  }
+  if (j.kind==="build_all") return `<table>${Object.entries(r.playlists||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.ok?`<span class="yes">✓</span>${v.tracks} songs`:`<span class="no">✕</span>${esc(v.message)}`}</td></tr>`).join("")}</table>`;
+  if (j.kind==="backup") return `<div class="ok-box">Backup saved. <button class="btn copy" onclick="api('open',{what:'backups'})">Open backups folder</button> <button class="btn cyan copy" onclick="show('youtube')">Copy to YouTube Music</button></div>`;
+  if (j.kind==="check") return `<table>${(r.checks||[]).map(c=>`<tr><td>${c.ok?'<span class="yes">✓</span>':'<span class="no">✕</span>'}${esc(c.label)}</td><td class="muted">${esc(c.detail)}</td></tr>`).join("")}</table>`;
+  if (j.kind==="ytm"){
+    const rows = Object.entries(r.report||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">${v.found}</td><td class="num">${v.not_found}</td><td class="num">${v.duplicates||0}</td>
+      <td>${v.url?`<button class="btn cyan copy" data-u="${esc(v.url)}" onclick="openU(this)">Open</button>`:(r.dry_run?"":"-")}</td></tr>`).join("");
+    const lost = Object.values(r.report||{}).reduce((a,v)=>a+v.not_found,0);
+    const refused = Object.values(r.report||{}).reduce((a,v)=>a+(v.failed||0),0);
+    return `<div class="ok-box">${r.dry_run?"Check finished. Nothing was changed on YouTube Music.":"Copied to YouTube Music. Your playlists are private."}</div>
+      <table><tr><th>Playlist</th><th style="text-align:right">Found</th><th style="text-align:right">Not found</th><th style="text-align:right">Duplicates</th><th></th></tr>${rows}</table>
+      ${refused?`<p class="small muted">YouTube refused to add ${refused} song(s). Click Copy again later to retry them.</p>`:""}
+      ${lost?`<p class="small muted">Songs that couldn't be found are listed in a file. <button class="btn copy" onclick="api('open',{what:'not_found'})">Show the list</button></p>`:""}`;
+  }
+  return `<div class="ok-box">Done.</div>`;
+}
+
+refresh();
+{ const start = new URLSearchParams(location.hash.slice(1)).get("page");   // tray menu: open a page
+  if (start && document.getElementById("page-" + start)) show(start); }
+setInterval(()=>{ if(!polling) api("state").then(d=>{ if(d && d.ok!==false){ S=d; drawStatus(); } }); }, 30000);
+</script>
+</body>
+</html>
