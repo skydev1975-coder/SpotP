@@ -36,7 +36,7 @@ import SpotP_Backup
 import SpotP_Check
 import SpotP_YTM
 
-APP_VERSION = "1.2.8"
+APP_VERSION = "1.4.1"
 HERE = SpotP.HERE
 UI_DIR = os.path.join(HERE, "ui")
 INSTANCE_FILE = os.path.join(HERE, "app_instance.json")     # lets a second start just reopen the window
@@ -230,13 +230,16 @@ class App:
                 out.append({"key": name, "name": name, "error": str(e)})
                 continue
             artists = [_artist_label(q) for q in cfg["searches"]]
+            listed = _unique_names([SpotP.parse_song_line(x)[0] for x in cfg["songs"]])   # artists of listed songs
             out.append({
                 "key": name, "name": cfg["playlist_name"], "description": cfg["description"],
-                "songs": cfg["max_tracks"], "public": bool(cfg["public"]),
-                "artists": [a for a in artists if a], "searches": len(cfg["searches"]),
-                "url": SpotP.saved_playlist_url(name),
+                "songs": max(cfg["max_tracks"], len(cfg["songs"])), "public": bool(cfg["public"]),
+                "service": cfg["service"], "listed": len(cfg["songs"]),
+                "artists": _unique_names([a.get("name", "") for a in cfg["albums"]] + [a for a in artists if a] + listed),
+                "searches": len(cfg["searches"]), "kind": cfg["kind"], "albums": len(cfg["albums"]),
+                "url": SpotP.saved_playlist_url(name, cfg["service"]),
                 "cover": bool(cfg["cover_image"]),
-                "updated": _mtime(SpotP.STATE_FILE) if SpotP.saved_playlist_url(name) else None,
+                "updated": _mtime(SpotP.STATE_FILE) if SpotP.saved_playlist_url(name, cfg["service"]) else None,
             })
         return out
 
@@ -263,28 +266,32 @@ class App:
 
     def build(self, key, dry=False):
         try:
-            name = SpotP.load_playlist(key)["playlist_name"]
+            cfg = SpotP.load_playlist(key)
+            name, where = cfg["playlist_name"], ("YouTube Music" if cfg["service"] == "youtube" else "Spotify")
         except SpotP.SpotPError:
-            name = str(key)
+            name, where = str(key), "Spotify"
         title = ("Preview: " if dry else "Refresh: ") + name
 
         def run(job):
-            job.stop_message = "Stopped. Your playlist in Spotify wasn't changed."
+            job.stop_message = f"Stopped. Your playlist on {where} wasn't changed."
             r = SpotP.build(key, dry_run=bool(dry), allow_login=False, progress=job.progress, stop=job.stopped)
             return {"name": r["name"], "url": r["url"], "tracks": r["tracks"], "created": r["created"],
-                    "picked": r["picked"], "dry_run": r["dry_run"],
+                    "picked": r["picked"], "dry_run": r["dry_run"], "service": r["service"], "failed": r["failed"],
+                    "missing": r.get("missing", []), "listed": r.get("listed", 0), "kind": r.get("kind", "mix"),
                     "requested": SpotP.load_playlist(key)["max_tracks"]}
         return self.start_job("build", title, run, can_cancel=True)
 
     def build_all(self):
         def run(job):
             job.stop_message = "Stopped. Playlists finished before you clicked Stop are refreshed; the rest weren't changed."
-            sp = SpotP.connect(allow_login=False)
+            sp = None                                          # Spotify only if a Spotify playlist needs it
             names = SpotP.list_playlists()
             out = {}
             for i, n in enumerate(names, 1):
                 job.progress(i - 1, len(names), n)
                 try:
+                    if sp is None and SpotP.load_playlist(n)["service"] == "spotify":
+                        sp = SpotP.connect(allow_login=False)
                     r = SpotP.build(n, sp=sp, stop=job.stopped)
                     out[n] = {"ok": True, "tracks": r["tracks"], "url": r["url"]}
                 except (SpotP.SpotPStopped, SpotP.SpotPPaused):
@@ -297,13 +304,18 @@ class App:
 
     def save_playlist(self, data):
         name = str(data.get("name", "")).strip()
-        artists = [a.strip() for a in str(data.get("artists", "")).replace(",", "\n").splitlines() if a.strip()]
-        artists = _unique_names(artists)                       # the same artist twice only once
+        text = str(data.get("artists", ""))
+        # one per line; commas only split a single line ("A, B, C"), since song titles have commas
+        lines = [x.strip() for x in (text.splitlines() if "\n" in text.strip() else text.split(","))]
+        lines = [x for x in lines if x]
+        commas = "\n" in text.strip() and SpotP.comma_song_list(lines)              # a pasted "Song, Artist" list
+        song_lines = _unique_names([y for y in (SpotP.song_line(x, commas) for x in lines) if y])   # "Artist - Song"
+        artists = _unique_names([x for x in lines if not SpotP.song_line(x, commas)])  # the same one twice only once
         if not name:
             return {"ok": False, "error": {"message": "Give the playlist a name.", "tip": ""}}
-        if not artists:
-            return {"ok": False, "error": {"message": "Add at least one artist.",
-                                           "tip": "One artist per line, e.g. The Midnight"}}
+        if not artists and not song_lines:
+            return {"ok": False, "error": {"message": "Add at least one artist or song.",
+                                           "tip": "One per line: an artist (The Midnight) or a song (The Midnight - Sunset)."}}
         try:
             songs = max(5, min(int(data.get("songs") or 50), 1000))
         except ValueError:
@@ -316,7 +328,7 @@ class App:
                                            "tip": "Pick another name."}}
         # enough room per artist (one artist + 100 songs = up to 100 from them) and enough search
         # results to fill it: duplicates (same song on several albums) and live copies get skipped
-        per_artist = min(songs, -(-songs // len(artists)) + 2)
+        per_artist = min(songs, -(-songs // max(1, len(artists))) + 2)
         results = min(200, max(20, -(-per_artist * 3 // 10) * 10))
         cfg = dict(old)
         cfg.update({
@@ -332,10 +344,74 @@ class App:
             "exact_artist": True,
             "originals_only": bool(data.get("originals_only")),
             "source": "discography",
-            "searches": [f'artist:"{a}"' for a in artists],
+            "service": "youtube" if data.get("service") == "youtube" else "spotify",
+            "songs": song_lines,
+            "searches": [f'artist:"{a}"' for a in artists] + [q for q in old.get("searches", [])
+                                                               if not SpotP.required_artist(q)],
         })
         for k, v in (("min_minutes", 1.5), ("max_minutes", 15), ("always_include", []),
                      ("never_include_words", ["karaoke", "tribute", "lullaby"]), ("cover_image", "")):
+            cfg.setdefault(k, v)
+        os.makedirs(SpotP.PLAYLIST_DIR, exist_ok=True)
+        SpotP.write_json(path, cfg)
+        return {"ok": True, "key": key}
+
+    def find_albums(self, query, service="spotify"):
+        """Soundtrack maker: albums that match a game or movie name (one quick search)."""
+        q = " ".join(str(query or "").split())
+        if len(q) < 2:
+            return {"ok": False, "error": {"message": "Type the name of a game or movie.", "tip": ""}}
+        if service == "youtube":
+            try:
+                albums = SpotP.find_albums_youtube(SpotP_YTM.connect(), q)
+            except SpotP_YTM.YTMError:
+                return {"ok": False, "error": {"message": "Connect YouTube Music first.",
+                                               "tip": "Open the YouTube Music page in SpotP."}}
+        else:
+            sp = SpotP.connect(allow_login=False, quiet=True)
+            albums = SpotP.find_albums(sp, q, "US")
+        return {"ok": True, "albums": albums}
+
+    def save_soundtrack(self, data):
+        """Saves a soundtrack playlist: whole albums in album order, plus any listed songs."""
+        name = str(data.get("name", "")).strip()
+        service = "youtube" if data.get("service") == "youtube" else "spotify"
+        albums = []
+        for a in data.get("albums") or []:
+            if isinstance(a, dict) and str(a.get("id") or "").strip():
+                albums.append({"id": str(a["id"]).strip()[:80], "name": str(a.get("name") or "")[:150],
+                               "artist": str(a.get("artist") or "")[:150], "service": service})
+        text = str(data.get("songs") or "")
+        song_lines = _unique_names([y for y in (SpotP.song_line(x, True) for x in text.splitlines()) if y])
+        bad = [x.strip() for x in text.splitlines() if x.strip() and not SpotP.song_line(x, True)]
+        if bad:
+            return {"ok": False, "error": {"message": f"SpotP can't read this line: {bad[0][:80]}",
+                                           "tip": "Write each song as  Song, Artist  or  Artist - Song."}}
+        if not name:
+            return {"ok": False, "error": {"message": "Give the playlist a name.", "tip": ""}}
+        if not albums and not song_lines:
+            return {"ok": False, "error": {"message": "Pick a soundtrack, or paste some songs.",
+                                           "tip": "Songs one per line, like: Artist - Song"}}
+        key = str(data.get("key") or "").strip() or _file_key(name)
+        path = os.path.join(SpotP.PLAYLIST_DIR, key + ".json")
+        old = read_json(path, {}) if data.get("key") else {}
+        if not data.get("key") and os.path.exists(path):
+            return {"ok": False, "error": {"message": "A playlist with that name already exists.",
+                                           "tip": "Pick another name."}}
+        cfg = dict(old)
+        cfg.update({
+            "playlist_name": name,
+            "description": str(old.get("description") or "Soundtrack, made with SpotP.")[:250],
+            "public": bool(data.get("public")),
+            "max_tracks": 1000, "results_per_search": 20, "max_per_artist": 1000,
+            "skip_explicit": bool(data.get("skip_explicit")),
+            "shuffle": False,                                 # keep the soundtrack's own order
+            "market": old.get("market", "US"), "exact_artist": True, "originals_only": False,
+            "source": "discography", "service": service,
+            "albums": albums, "songs": song_lines, "searches": [],
+            "min_minutes": 0, "max_minutes": 60,              # game tracks can be very short or long
+        })
+        for k, v in (("always_include", []), ("never_include_words", []), ("cover_image", "")):
             cfg.setdefault(k, v)
         os.makedirs(SpotP.PLAYLIST_DIR, exist_ok=True)
         SpotP.write_json(path, cfg)
@@ -352,9 +428,10 @@ class App:
         cfg = SpotP.load_playlist(key)
         return {"ok": True, "key": key, "name": cfg["playlist_name"], "description": cfg["description"],
                 "songs": cfg["max_tracks"], "public": bool(cfg["public"]), "skip_explicit": bool(cfg["skip_explicit"]),
-                "originals_only": bool(cfg["originals_only"]),
-                "artists": [a for a in (_artist_label(q) for q in cfg["searches"]) if a],
-                "other_searches": [q for q in cfg["searches"] if not SpotP.required_artist(q)]}
+                "originals_only": bool(cfg["originals_only"]), "service": cfg["service"],
+                "artists": [a for a in (_artist_label(q) for q in cfg["searches"]) if a] + cfg["songs"],
+                "other_searches": [q for q in cfg["searches"] if not SpotP.required_artist(q)],
+                "kind": cfg["kind"], "albums": cfg["albums"], "song_lines": cfg["songs"]}
 
     def backup(self):
         def run(job):
@@ -563,6 +640,8 @@ API_METHODS = {
     "build": lambda a: APP.build(a.get("key"), a.get("dry")),
     "build_all": lambda a: APP.build_all(),
     "save_playlist": lambda a: APP.save_playlist(a),
+    "find_albums": lambda a: APP.find_albums(a.get("query"), a.get("service", "spotify")),
+    "save_soundtrack": lambda a: APP.save_soundtrack(a),
     "delete_playlist": lambda a: APP.delete_playlist(a.get("key")),
     "playlist_detail": lambda a: APP.playlist_detail(a.get("key")),
     "backup": lambda a: APP.backup(),
@@ -599,7 +678,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; img-src 'self' data: https://i.scdn.co; style-src 'self' 'unsafe-inline'; "
+                         "default-src 'self'; img-src 'self' data: https://i.scdn.co https://lh3.googleusercontent.com https://yt3.ggpht.com https://i.ytimg.com; style-src 'self' 'unsafe-inline'; "
                          "script-src 'self' 'unsafe-inline'; connect-src 'self'")
         self.end_headers()
         self.wfile.write(data)

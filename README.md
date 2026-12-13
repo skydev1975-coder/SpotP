@@ -4,7 +4,7 @@
 
 SpotP is a free, open-source Windows app that:
 
-- **creates playlists** in your Spotify account from artists you choose, and refreshes them with a new mix whenever you like
+- **creates playlists** from artists you choose, on **Spotify or YouTube Music**, and refreshes them with a new mix whenever you like
 - **backs up** all your playlists and Liked Songs to your PC (JSON and spreadsheet-friendly CSV files)
 - **copies** your playlists to **YouTube Music**, so they also appear in **SimpMusic** and other YouTube Music apps
 
@@ -16,7 +16,7 @@ Everything runs on your own PC. SpotP connects only to Spotify and YouTube Music
 
 ### 1. What you need
 - Windows 10 or 11
-- **Spotify Premium.** Spotify only lets Premium accounts use personal apps.
+- **Spotify Premium.** Spotify only lets Premium accounts use personal apps. (Playlists made on YouTube Music don't need Spotify.)
 - Python 3.10 or newer. If you don't have it, SpotP offers to install it for you.
 
 ### 2. Start SpotP
@@ -27,11 +27,25 @@ Everything runs on your own PC. SpotP connects only to Spotify and YouTube Music
    - paste its Client ID
    - click **Sign in with Spotify**, then **Agree**
 
+### Artists or exact songs
+In the **Artists or songs** box, write one per line:
+- `Peggy Lee` gives a fresh mix from her albums
+- `Peggy Lee - Johnny Guitar` adds exactly that song
+
+You can paste a whole tracklist. Listed songs come first, in your order; songs SpotP can't find are named after the refresh.
+
+### Spotify or YouTube Music
+When you make a playlist, pick **Make it on: Spotify** or **YouTube Music**. A YouTube Music playlist picks songs from YouTube Music's own catalog, with the same rules, and shows up in **SimpMusic** too. Connect YouTube Music first on the **YouTube Music** page.
+
 Tip: in **Settings**, click **Create desktop shortcut** to get a SpotP icon on your desktop.
 
 When you close the window, SpotP keeps running as an icon next to the clock (bottom-right). Right-click it for **Open SpotP**, **Refresh all playlists**, **Back up now** and **Quit**.
 
 ---
+
+### Game and movie soundtracks
+Click **Make a playlist > Game / Movie soundtrack**, type the name (for example *Need for Speed The Run*) and click **Search**. Tick the soundtrack album, check the playlist name and click **Make it**. The songs go in album order.
+Some games use licensed songs that aren't on any soundtrack album. Open **Songs not on an album?** in the same window and paste the tracklist, one song per line as `Song, Artist` or `Artist - Song` (Wikipedia usually has it).
 
 ## Using SpotP
 

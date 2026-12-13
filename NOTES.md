@@ -116,3 +116,24 @@ with no commands to type and nothing technical to copy.
 - Bitcoin: 3KTYCLkBbWiJEiszsNtQheNNH8Gmxtk2LE
 - Anti Ripple: https://antiripple.github.io · GitHub: https://github.com/skydev1975-coder
 - Same set as TrialGuard. In SpotP: sidebar page `support`, tray item, README section. The window opens a page with `#key=...&page=support`.
+
+## YouTube Music playlists (v1.3.0)
+- Playlist file key `"service": "spotify" | "youtube"` (default spotify). `build()` sends youtube to `build_youtube()`.
+- `YTSource` (SpotP.py) reads YouTube Music through ytmusicapi: search(filter=artists) exact name -> get_artist -> get_artist_albums (full lists of albums and singles) -> get_album. Tracks are turned into Spotify-shaped dicts (`uri` = "yt:<videoId>", `_loose_artist`), so `collect_tracks` applies the same rules. A non-artist search uses search(filter=songs).
+- Cache: the same `artist_cache.json`, keys `yt_artists`, `yt_albums`, `yt_tracks` (30 days). 0.3 s between YouTube calls.
+- Playlist id is kept in `playlist_state.json` as `yt:<playlist key>`. Refresh: get_playlist -> remove songs no longer picked (and duplicates) -> add new ones (SpotP_YTM._add, falls back to one by one) -> edit_playlist (title, description, privacy). Deleted on YouTube Music -> made again.
+- `_loose_artist`: YouTube Music often credits "Artist & Band" as one name, so the artist check also accepts the base name for YouTube songs (Spotify unchanged).
+- Tests: test_yt.py (fake YTMusic), test_mixed.py (Refresh all with both), test1-5 (Spotify).
+
+## Song lists (v1.3.2)
+- Playlist key `"songs": ["Artist - Song", ...]`. `parse_song_line` splits at the first " - " / " – " / " — ". The app puts lines with a separator into `songs`, plain lines into artist searches. Commas split only a single-line box.
+- `collect_tracks` looks songs up first (pinned, list order, all kept: total = max(max_tracks, songs)). Spotify: `track:"T" artist:"A"`, then `T A`. YouTube Music: one song search. `song_match_score`: title (exact / without version / 75% words), artist (full, part of "A & B", or base name), original +2, not compilation +1, popularity tiebreak; wrong artist = 0.
+- Cache: `artist_cache.json` keys `songs` / `yt_songs` per line+market (found 30 days, not found 7 days). Not found -> result `missing`, shown in the window.
+- Test: test_songs.py (the 100-line Fallout list from Dec 12).
+
+
+## v1.4.0 notes (Dec 12, 2026)
+- Soundtracks: playlist files have `"albums": [{"id","name","artist","service"}]`. Album songs are pinned first, in album order, then `songs` lines. Soundtrack playlists use shuffle off, min 0 / max 60 minutes, no artist limit.
+- Album search: Spotify `/search?type=album` (limit 10, one retry with " soundtrack" if under 3 results); YouTube Music `search(filter="albums")`. Album songs reuse the album cache (`artist_cache.json`).
+- Idea: MusicBrainz tracklist lookup for licensed game songs (free API, 1 request/second). Not built yet; pasting the tracklist covers it for now.
+- Spotify pace: MIN_GAP 1.0 s, GENTLE_GAP 2.0 s, MAX_GAP 6.0 s (Dec 10: a 20-hour pause after a big refresh).

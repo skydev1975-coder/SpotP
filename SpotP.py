@@ -62,9 +62,9 @@ ALBUM_PAGE = 10           # albums per /artists/{id}/albums request
 FIRST_PAGES = 3           # pages read the first time; bigger lists get more random pages later
 MAX_ALBUMS = 15           # most albums opened for one artist per refresh (each one is a Spotify call)
 MAX_WAIT = 180            # Spotify "slow down" waits up to this many seconds are waited out; longer = stop
-MIN_GAP = 0.5             # seconds between Spotify calls (Spotify counts calls per 30 seconds)
-GENTLE_GAP = 1.0          # gap for 24 h after Spotify said "slow down"
-MAX_GAP = 4.0             # each "slow down" doubles the gap, up to this
+MIN_GAP = 1.0             # seconds between Spotify calls (Spotify counts calls per 30 seconds)
+GENTLE_GAP = 2.0          # gap for 24 h after Spotify said "slow down"
+MAX_GAP = 6.0             # each "slow down" doubles the gap, up to this
 PAUSE_FILE = os.path.join(HERE, "spotify_pause.json")       # when Spotify said SpotP may ask again
 
 # Spotify addresses (can be pointed elsewhere for testing)
@@ -194,17 +194,25 @@ def load_playlist(name_or_path):
     cfg.setdefault("shuffle", True)
     cfg.setdefault("searches", [])
     cfg.setdefault("always_include", [])
+    cfg.setdefault("songs", [])                         # exact songs: "Artist - Song" lines
+    cfg.setdefault("albums", [])                        # whole albums (soundtracks), in album order
     cfg.setdefault("never_include_words", [])
     cfg.setdefault("cover_image", "")
     cfg.setdefault("market", "")
     cfg.setdefault("exact_artist", True)
     cfg.setdefault("originals_only", False)
     cfg.setdefault("source", "discography")             # artist playlists read the artist's albums
+    cfg.setdefault("service", "spotify")                # where the playlist lives: spotify or youtube
+    cfg["service"] = "youtube" if str(cfg["service"]).strip().lower() in ("youtube", "ytm", "youtube music") \
+        else "spotify"
     m = str(cfg["market"] or "").strip()
     # "from_token" needs an extra Spotify permission (Spotify answers 403), so it means "any country"
     cfg["market"] = "" if m.lower() == "from_token" else m.upper()
     cfg["searches"] = unique_searches(cfg["searches"])  # the same artist twice adds nothing
-    if not cfg["searches"] and not cfg["always_include"]:
+    cfg["songs"] = [str(x).strip() for x in cfg["songs"] if parse_song_line(x)]
+    cfg["albums"] = [a for a in cfg["albums"] if isinstance(a, dict) and a.get("id")]
+    cfg["kind"] = "soundtrack" if cfg["albums"] else "mix"
+    if not cfg["searches"] and not cfg["always_include"] and not cfg["songs"] and not cfg["albums"]:
         raise SpotPError(f"{cfg['_key']}.json has no searches and no always_include tracks.")
     try:
         cfg["max_tracks"] = max(1, min(int(cfg["max_tracks"]), 1000))
@@ -411,8 +419,9 @@ def track_uri(s):
 
 
 def _norm(name):
-    """Name for comparing: case, extra spaces and quote marks ignored."""
-    return " ".join(str(name).replace('"', "").replace("“", "").replace("”", "").casefold().split())
+    """Name for comparing: case, extra spaces and quote marks ignored; curly apostrophes count as '."""
+    return " ".join(str(name).replace('"', "").replace("“", "").replace("”", "").replace("’", "'")
+                    .replace("‘", "'").casefold().split())
 
 
 def unique_searches(searches):
@@ -425,6 +434,79 @@ def unique_searches(searches):
             seen.add(k)
             out.append(q)
     return out
+
+
+_SONG_SEP = re.compile(r"\s+[-\u2013\u2014]\s+")       # " - ", " – ", " — "
+
+
+def parse_song_line(line):
+    """'Peggy Lee - Johnny Guitar' -> ('Peggy Lee', 'Johnny Guitar'). None for a plain artist name."""
+    parts = _SONG_SEP.split(str(line).strip(), maxsplit=1)
+    if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+        return parts[0].strip(), parts[1].strip()
+    return None
+
+
+def song_line(line, comma_songs=False):
+    """A pasted song line as 'Artist - Song', or None.
+    'Artist - Song' stays as it is. With comma_songs, 'Song, Artist' (the artist after the LAST comma,
+    so 'Heartbroken, In Disrepair, Dan Auerbach' works) becomes 'Dan Auerbach - Heartbroken, In Disrepair'."""
+    line = " ".join(str(line).split())
+    if parse_song_line(line):
+        return line
+    if comma_songs and "," in line:
+        title, artist = (x.strip() for x in line.rsplit(",", 1))
+        if title and artist:
+            return f"{artist} - {title}"
+    return None
+
+
+def comma_song_list(lines):
+    """True when pasted lines look like a 'Song, Artist' tracklist: most of them have a comma.
+    A lone 'Earth, Wind & Fire' among plain artist names stays an artist."""
+    lines = [x for x in lines if x.strip()]
+    commas = sum(1 for x in lines if "," in x and not parse_song_line(x))
+    return commas >= 2 and commas * 2 >= len(lines)
+
+
+def _words(text):
+    return {w for w in re.findall(r"[a-z0-9]+", _norm(text)) if len(w) > 2 or w.isdigit()}
+
+
+def _plain_title(text):
+    """'Butcher Pete (Part 1) - 2004 Remaster' -> 'butcher pete' (version and extra parts removed)."""
+    return _norm(re.sub(r"\s*[\(\[][^)\]]*[\)\]]", "", _SONG_SEP.split(str(text))[0]))
+
+
+def song_match_score(t, artist, title, prefer_clean=False):
+    """How well a found track matches a listed 'Artist - Song'. 0 = not that song."""
+    name = t.get("name", "")
+    credited = [a.get("name", "") for a in t.get("artists") or []]
+    if _norm(name) == _norm(title):
+        ts = 4
+    elif _plain_title(name) == _plain_title(title) and _plain_title(title):
+        ts = 3
+    else:
+        want = _words(title)
+        ts = 2 if want and len(want & _words(name)) / len(want) >= 0.75 else 0
+    if not ts:
+        return 0
+    parts = {p for p in (_norm(x) for x in re.split(r"\s*(?:&|,|\band\b|\bwith\b|\bfeat\.?|\bfeaturing\b|\bx\b)\s*",
+                                                   str(artist), flags=re.I)) if p}
+    parts.add(_norm(artist))
+    have = {_norm(a) for a in credited} | {artist_base(a) for a in credited}
+    if _norm(artist) in have:
+        ars = 3
+    elif parts & have or any(p in _norm(" ".join(credited)) for p in parts if len(p) > 3):
+        ars = 2
+    else:
+        return 0                                               # same title, someone else's song
+    score = ts * 10 + ars * 5
+    score += 2 if is_original(name) else 0
+    score += 1 if t.get("_album_type", (t.get("album") or {}).get("album_type")) != "compilation" else 0
+    if prefer_clean and t.get("explicit"):
+        score -= 3
+    return score + min((t.get("popularity") or 0) / 100, 0.99)
 
 
 def required_artist(query):
@@ -452,7 +534,8 @@ def artist_base(name):
 # "Whole Lotta Love - Live at MSG 1973", "Kashmir (Rough Mix)"). Remasters ARE the original.
 _NOT_ORIGINAL = re.compile(
     r"\b(live|demo|rough|alternate|alt\.|take \d+|outtake|rehearsal|session|remix|mix|instrumental|"
-    r"acoustic|unplugged|edit|karaoke|backing track|basic track|training track|track version|overdubs?|working|reference|early version|work in progress|unreleased|bbc)\b", re.I)
+    r"acoustic|unplugged|edit|dub|dubplate|version dub|karaoke|backing track|basic track|training track|track version|overdubs?|working|reference|early version|work in progress|unreleased|bbc)\b", re.I)
+_NOT_ORIGINAL_ALBUM = re.compile(r"\b(live|dub)\b", re.I)       # whole albums: "Live at ...", "Soul Revolution (Dub)"
 _ORIGINAL_OK = re.compile(r"\b(remaster(ed)?|stereo|mono|album version|single version|original mix)\b", re.I)
 
 
@@ -488,12 +571,14 @@ def _cache_load():
     c.setdefault("artists", {})
     c.setdefault("albums", {})
     c.setdefault("tracks", {})
+    for k in ("yt_artists", "yt_albums", "yt_tracks"):        # the same, for YouTube Music playlists
+        c.setdefault(k, {})
     return c
 
 
 def _cache_save(c):
     old = time.time() - 3 * CACHE_DAYS * 86400                 # forget artists not used for 90 days
-    for k in ("artists", "albums", "tracks"):
+    for k in ("artists", "albums", "tracks", "yt_artists", "yt_albums", "yt_tracks"):
         c[k] = {key: v for key, v in c[k].items()
                 if isinstance(v, dict) and max(v.get("time", 0), v.get("time_used", 0)) > old}
     try:
@@ -701,7 +786,7 @@ def _read_albums(sp, artist, cfg, need, usable, cache):
             continue
         al = todo.pop(0)
         done_ids.add(al["id"])
-        if cfg["originals_only"] and re.search(r"\blive\b", str(al.get("name", "")), re.I):
+        if cfg["originals_only"] and re.search(_NOT_ORIGINAL_ALBUM, str(al.get("name", ""))):
             continue                                           # live albums
         items = _album_tracks(sp, al["id"], cfg, cache)
         for t in items:
@@ -715,12 +800,14 @@ def _read_albums(sp, artist, cfg, need, usable, cache):
                     "usable": good, "list_pages": alist.pages_now, "cached": alist.from_cache}
 
 
-def collect_tracks(sp, cfg, quiet=False, progress=None):
+def collect_tracks(sp, cfg, quiet=False, progress=None, yt=None):
+    """Picks the songs. `sp` is Spotify; with `yt` (a YTSource) the songs come from YouTube Music
+    instead, with exactly the same rules (artist limit, originals only, duplicates, shuffle)."""
     picked, seen_ids, seen_songs, per_artist = [], set(), set(), {}
     banned = [w.lower() for w in cfg["never_include_words"] if str(w).strip()]
     cache = _cache_load()                                  # artists' album lists from earlier refreshes
 
-    for raw in cfg["always_include"]:
+    for raw in ([] if yt else cfg["always_include"]):
         uri = track_uri(raw)
         if not uri:
             say(f"  Skipped always_include entry (not a track link): {raw}", quiet)
@@ -728,6 +815,88 @@ def collect_tracks(sp, cfg, quiet=False, progress=None):
         if uri not in seen_ids:
             seen_ids.add(uri)
             picked.append({"uri": uri, "label": "(always include) " + str(raw)[:60], "pinned": True})
+
+    # Whole albums (game and movie soundtracks): every song, in album order, before anything else
+    for n_al, al in enumerate(cfg["albums"], 1):
+        svc = "youtube" if yt else "spotify"
+        if (al.get("service") or "spotify") != svc:
+            say(f"  Album '{al.get('name', '?')}' is from the other service; search for it again in Edit.", quiet)
+            continue
+        if progress:
+            progress(0, len(cfg["albums"]) + len(cfg["songs"]) + len(cfg["searches"]), al.get("name", ""))
+        items = yt.album_tracks(al["id"]) if yt else _album_tracks(sp, al["id"], cfg, cache)
+        added = 0
+        for t in items:
+            if not t.get("uri") or t["uri"] in seen_ids or t.get("is_playable") is False:
+                continue
+            if cfg["skip_explicit"] and t.get("explicit"):
+                continue
+            seen_ids.add(t["uri"])
+            names = [a.get("name", "") for a in t.get("artists") or []]
+            picked.append({"uri": t["uri"], "label": f"{t.get('name', '')} - {', '.join(names)}", "pinned": True})
+            added += 1
+        say(f"  Album '{al.get('name', '?')}': {added} of {len(items)} songs added", quiet)
+    if cfg["albums"]:
+        _cache_save(cache)
+
+    # Exact songs ("Artist - Song" lines): always added, in list order, before the artist mix
+    cfg["_missing"], listed_tracks = [], []
+    if cfg["songs"]:
+        kind = "yt_songs" if yt else "songs"
+        cache.setdefault(kind, {})
+        for n_line, line in enumerate(cfg["songs"], 1):
+            if progress:
+                progress(n_line - 1, len(cfg["songs"]) + len(cfg["searches"]), line)
+            artist, title = (x.replace("’", "'").replace("‘", "'") for x in parse_song_line(line))
+            ckey = _norm(line) + "|" + cfg["market"] + "|2"       # |2: smarter search (v1.4.1), old misses retried
+            hit = cache[kind].get(ckey)
+            fresh = hit and time.time() - hit.get("time", 0) < (CACHE_DAYS if hit.get("track") else 7) * 86400
+            if fresh:
+                best = hit.get("track")
+            else:
+                best, best_score = None, 0
+                lead = re.split(r"\s+(?:feat\.?|featuring|ft\.?|with|&|x)\s+", artist, maxsplit=1, flags=re.I)[0]
+                plain = _plain_title(title) or title                  # "(Remastered)" and the like left out
+                if yt:
+                    queries = [f"{title} {artist}", f"{plain} {lead}", plain]
+                else:
+                    queries = [f'track:"{plain.replace(chr(34), "")}" artist:"{lead.replace(chr(34), "")}"',
+                               f"{plain} {lead}",
+                               plain]                                 # last try: title only, artist checked below
+                queries = list(dict.fromkeys(q for q in queries if q.strip()))
+                for q in queries:
+                    if yt:
+                        found = yt.search_songs(q, 20)
+                    else:
+                        params = {"q": q, "type": "track", "limit": 10}
+                        if cfg["market"]:
+                            params["market"] = cfg["market"]
+                        found = ((sp.call("GET", "/search", params=params) or {}).get("tracks") or {}).get("items") or []
+                    for t in found:
+                        if t and t.get("uri") and t.get("is_playable") is not False:
+                            sc = max(song_match_score(t, artist, title, cfg["skip_explicit"]),   # "Song - Artist" too
+                                     song_match_score(t, title, artist, cfg["skip_explicit"]) - 1)
+                            if sc > best_score:
+                                best, best_score = t, sc
+                    if best_score >= 45:                       # exact title and artist: good enough
+                        break
+                if best:
+                    best = {"uri": best["uri"], "name": best.get("name", ""),
+                            "artists": [{"name": a.get("name", "")} for a in best.get("artists") or []]}
+                cache[kind][ckey] = {"time": time.time(), "track": best}
+            if not best:
+                cfg["_missing"].append(line)
+                continue
+            if best["uri"] in seen_ids:
+                continue                                       # listed twice
+            seen_ids.add(best["uri"])
+            listed_tracks.append(best)
+            names = [a.get("name", "") for a in best.get("artists") or []]
+            picked.append({"uri": best["uri"], "label": f"{best['name']} - {', '.join(names)}", "pinned": True})
+        _cache_save(cache)
+        where_ = "YouTube Music" if yt else "Spotify"
+        say(f"  Song list: found {len(cfg['songs']) - len(cfg['_missing'])} of {len(cfg['songs'])} songs on {where_}" +
+            (f"; not found: {'; '.join(cfg['_missing'])}" if cfg["_missing"] else ""), quiet)
 
     def static_reason(t, must):
         """Checks that don't depend on what was picked already. None = the song qualifies."""
@@ -739,7 +908,8 @@ def collect_tracks(sp, cfg, quiet=False, progress=None):
         name = t.get("name", "")
         minutes = (t.get("duration_ms") or 0) / 60000
         text = (name + " " + " ".join(artists)).lower()
-        if must and must not in {_norm(a) for a in artists}:
+        if must and must not in {_norm(a) for a in artists} and \
+                not (t.get("_loose_artist") and must in {artist_base(a) for a in artists}):
             return "other artist"
         if cfg["originals_only"] and (not is_original(name) or t.get("_album_type") == "compilation"):
             return "not the original version"
@@ -760,6 +930,11 @@ def collect_tracks(sp, cfg, quiet=False, progress=None):
         """Every credited artist, with "& His Orchestra", "with ...", "feat. ..." removed, so duets
         and band variants count toward the same artist's limit."""
         return {artist_base(a.get("name", "")) for a in t.get("artists") or [] if a.get("name")}
+
+    for t in listed_tracks:                               # the mix won't add another copy of a listed song
+        seen_songs.add(song_key(t))
+        for b in bases(t):
+            per_artist[b] = per_artist.get(b, 0) + 1
 
     def consider(t, must, why):
         """Adds the track if it passes every check; otherwise counts why it was skipped."""
@@ -807,8 +982,11 @@ def collect_tracks(sp, cfg, quiet=False, progress=None):
                     seen_here.add(k)
                     return True
 
-                tracks, info = discography(sp, name, cfg, need=min(cfg["max_per_artist"], cfg["max_tracks"]),
-                                           usable=usable, cache=cache)
+                need = min(cfg["max_per_artist"], cfg["max_tracks"])
+                if yt:
+                    tracks, info = yt.discography(name, cfg, need=need, usable=usable)
+                else:
+                    tracks, info = discography(sp, name, cfg, need=need, usable=usable, cache=cache)
                 order = list(tracks)
                 if cfg["shuffle"]:
                     random.shuffle(order)                      # a fresh mix from the whole catalog
@@ -825,6 +1003,15 @@ def collect_tracks(sp, cfg, quiet=False, progress=None):
             except SpotPError as e:
                 say(f"  '{query}': discography not available ({str(e)[:120]}), using search instead", quiet)
                 why, got = {}, 0
+
+        # 2) YouTube Music: one song search
+        if yt:
+            items = yt.search_songs(query, cfg["results_per_search"])
+            for t in items:
+                got += consider(t, must, why)
+            note = f"; skipped: {skipped_text(why)}" if why else ""
+            say(f"  '{query}': {got} new tracks (YouTube Music search: checked {len(items)} songs{note})", quiet)
+            continue
 
         # 2) Spotify search, page by page
         offset, checked, pages, total = 0, 0, 0, None
@@ -855,7 +1042,7 @@ def collect_tracks(sp, cfg, quiet=False, progress=None):
     found = [p for p in picked if not p["pinned"]]
     if cfg["shuffle"]:
         random.shuffle(found)
-    return (pinned + found)[:cfg["max_tracks"]]
+    return (pinned + found)[:max(cfg["max_tracks"], len(pinned))]   # listed songs always fit
 
 
 def _remember(key, pid):
@@ -923,6 +1110,46 @@ def connect(force_login=False, allow_login=True, quiet=False):
                    allow_login=allow_login, quiet=quiet)
 
 
+def find_albums(sp, query, market=""):
+    """Albums matching a game or movie name, for the soundtrack maker. One or two Spotify calls."""
+    def search(q):
+        params = {"q": q, "type": "album", "limit": SEARCH_PAGE}
+        if market:
+            params["market"] = market
+        return ((sp.call("GET", "/search", params=params) or {}).get("albums") or {}).get("items") or []
+    q = " ".join(str(query).split())[:120]
+    items = search(q)
+    if len(items) < 3 and "soundtrack" not in q.lower():
+        items += search(q + " soundtrack")
+    out, seen = [], set()
+    for a in items:
+        if not a or not a.get("id") or a["id"] in seen:
+            continue
+        seen.add(a["id"])
+        imgs = sorted(a.get("images") or [], key=lambda i: i.get("width") or 999)
+        out.append({"id": a["id"], "name": a.get("name", ""), "service": "spotify",
+                    "artist": ", ".join(x.get("name", "") for x in a.get("artists") or []),
+                    "year": str(a.get("release_date") or "")[:4], "tracks": a.get("total_tracks"),
+                    "type": a.get("album_type", ""),
+                    "image": next((i["url"] for i in imgs if (i.get("width") or 0) >= 60), imgs[0]["url"] if imgs else "")})
+    return out
+
+
+def find_albums_youtube(ytm, query):
+    """The same on YouTube Music."""
+    res = ytm.search(" ".join(str(query).split())[:120], filter="albums", limit=20) or []
+    out = []
+    for a in res:
+        if not a.get("browseId"):
+            continue
+        thumbs = sorted(a.get("thumbnails") or [], key=lambda i: i.get("width") or 999)
+        out.append({"id": a["browseId"], "name": a.get("title", ""), "service": "youtube",
+                    "artist": ", ".join(x.get("name", "") for x in a.get("artists") or [] if x),
+                    "year": str(a.get("year") or ""), "tracks": None, "type": str(a.get("type") or "").lower(),
+                    "image": thumbs[0]["url"] if thumbs else ""})
+    return out[:12]
+
+
 def build(playlist, dry_run=False, sp=None, quiet=False, allow_login=True, progress=None, stop=None):
     """Build or refresh one playlist. `playlist` is a name in playlists\\ ('MyMix') or a path to a .json.
 
@@ -932,6 +1159,8 @@ def build(playlist, dry_run=False, sp=None, quiet=False, allow_login=True, progr
     (SpotPStopped) without changing the playlist. Writing to Spotify itself is never cut halfway.
     """
     cfg = load_playlist(playlist)
+    if cfg["service"] == "youtube":
+        return build_youtube(cfg, dry_run=dry_run, quiet=quiet, progress=progress, stop=stop)
     sp = sp or connect(allow_login=allow_login, quiet=quiet)
     me = sp.call("GET", "/me")["id"]
     say(f"Building '{cfg['playlist_name']}'...", quiet)
@@ -945,8 +1174,10 @@ def build(playlist, dry_run=False, sp=None, quiet=False, allow_login=True, progr
         raise SpotPError(f"No tracks found for {cfg['_key']}. Try broader searches.")
     say(f"Picked {len(tracks)} tracks.", quiet)
     result = {"name": cfg["playlist_name"], "id": None, "url": None, "embed_url": None,
-              "tracks": len(tracks), "created": False, "dry_run": dry_run,
-              "picked": [t["label"] for t in tracks]}
+              "tracks": len(tracks), "created": False, "dry_run": dry_run, "service": "spotify",
+              "picked": [t["label"] for t in tracks], "failed": 0,
+              "missing": cfg.get("_missing", []), "listed": len(cfg["songs"]) + len(cfg["albums"]),
+              "kind": cfg["kind"]}
     if dry_run:
         for i, t in enumerate(tracks, 1):
             say(f"  {i:3}. {t['label']}", quiet)
@@ -971,15 +1202,244 @@ def build(playlist, dry_run=False, sp=None, quiet=False, allow_login=True, progr
     return result
 
 
+# ------------------------------------------------------------ YouTube Music --
+# Playlists made straight on YouTube Music (no Spotify needed). Songs are picked from YouTube
+# Music's own catalog with the same rules as Spotify playlists, then written with ytmusicapi.
+YT_PREFIX = "yt:"         # playlist_state.json key for a YouTube Music playlist
+YT_GAP = 0.3              # seconds between YouTube Music requests
+
+
+def _yt_dur(t):
+    secs = t.get("duration_seconds")
+    if not secs and t.get("duration"):
+        try:
+            parts = [int(x) for x in str(t["duration"]).split(":")]
+            secs = sum(v * 60 ** i for i, v in enumerate(reversed(parts)))
+        except ValueError:
+            secs = None
+    return int(secs * 1000) if secs else 180000          # unknown length: treat as a normal song
+
+
+def _yt_track(t, fallback_artists=None, album_type=None):
+    """A YouTube Music song in the same shape as a Spotify track, so the same checks apply."""
+    vid = t.get("videoId")
+    if not vid:
+        return None
+    arts = [{"name": a.get("name", "")} for a in (t.get("artists") or fallback_artists or []) if a and a.get("name")]
+    k = {"uri": "yt:" + vid, "name": t.get("title") or "", "artists": arts, "duration_ms": _yt_dur(t),
+         "_loose_artist": True, "_album_type": album_type}
+    if t.get("isExplicit"):
+        k["explicit"] = True
+    if t.get("isAvailable") is False:
+        k["is_playable"] = False
+    return k
+
+
+def _yt_query(query):
+    """'artist:"Nova Harbor" genre:jazz' -> 'Nova Harbor jazz' (YouTube Music has no filters)."""
+    q = re.sub(r'\b[a-z]+:\s*"([^"]*)"', r"\1", str(query), flags=re.I)
+    q = re.sub(r"\b[a-z]+:(\S+)", r"\1", q, flags=re.I)
+    return " ".join(q.split())
+
+
+class YTSource:
+    """Reads artists, albums and songs from YouTube Music, with the same cache as Spotify."""
+
+    def __init__(self, ytm, cache, stop=None, quiet=False):
+        self.ytm, self.c, self.stop, self.quiet, self.last = ytm, cache, stop, quiet, 0.0
+
+    def _call(self, fn, *a, **kw):
+        if self.stop and self.stop():
+            raise SpotPStopped("Stopped. Your playlist on YouTube Music wasn't changed.")
+        gap = YT_GAP - (time.time() - self.last)
+        if gap > 0:
+            time.sleep(gap)
+        self.last = time.time()
+        try:
+            return fn(*a, **kw)
+        except Exception as e:                                 # network, sign-in, YouTube changes
+            raise SpotPError(f"YouTube Music didn't answer ({str(e)[:150]}).")
+
+    def _fresh(self, kind, key):
+        hit = self.c[kind].get(key)
+        if hit and time.time() - hit.get("time", 0) < CACHE_DAYS * 86400:
+            hit["time_used"] = time.time()
+            return hit
+        return None
+
+    def find_artist(self, name):
+        key = _norm(name)
+        hit = self._fresh("yt_artists", key)
+        if hit:
+            return {"id": hit["id"], "name": hit["name"]} if hit.get("id") else None
+        res = self._call(self.ytm.search, name.replace('"', ""), filter="artists", limit=10) or []
+        best = next((r for r in res if r.get("browseId") and _norm(r.get("artist") or r.get("title") or "") == key), None)
+        self.c["yt_artists"][key] = {"time": time.time(), "id": (best or {}).get("browseId"),
+                                     "name": (best or {}).get("artist") or (best or {}).get("title")}
+        return {"id": best["browseId"], "name": self.c["yt_artists"][key]["name"]} if best else None
+
+    def albums(self, artist_id):
+        """(albums, cached). Albums and singles, the full lists."""
+        hit = self._fresh("yt_albums", artist_id)
+        if hit:
+            return hit["albums"], True
+        a = self._call(self.ytm.get_artist, artist_id) or {}
+        out, seen = [], set()
+        for kind, typ in (("albums", "album"), ("singles", "single")):
+            sec = a.get(kind) or {}
+            items = sec.get("results") or []
+            if sec.get("browseId") and sec.get("params"):      # "more" button: the whole list
+                try:
+                    items = self._call(self.ytm.get_artist_albums, sec["browseId"], sec["params"], limit=None) or items
+                except SpotPStopped:
+                    raise
+                except SpotPError:
+                    pass                                       # keep the top ones
+            for it in items:
+                bid = it.get("browseId")
+                if bid and bid not in seen:
+                    seen.add(bid)
+                    kind_name = str(it.get("type") or "").lower()
+                    out.append({"id": bid, "name": it.get("title") or "",
+                                "album_type": "compilation" if "compilation" in kind_name else typ})
+        self.c["yt_albums"][artist_id] = {"time": time.time(), "albums": out}
+        return out, False
+
+    def album_tracks(self, bid, album_type=None):
+        hit = self._fresh("yt_tracks", bid)
+        if hit:
+            return [dict(t) for t in hit["items"]]
+        al = self._call(self.ytm.get_album, bid) or {}
+        if "compilation" in str(al.get("type") or "").lower():
+            album_type = "compilation"
+        keep = [k for k in (_yt_track(t, al.get("artists"), album_type) for t in al.get("tracks") or []) if k]
+        self.c["yt_tracks"][bid] = {"time": time.time(), "items": keep}
+        return [dict(t) for t in keep]
+
+    def discography(self, name, cfg, need=None, usable=None):
+        artist = self.find_artist(name)
+        if not artist:
+            raise SpotPError(f"YouTube Music has no artist named exactly '{name}'.")
+        albums, cached = self.albums(artist["id"])
+        usable = usable or (lambda t: True)
+        want = max(8, (need or 0) * 3)
+        rank = {"album": 0, "single": 0, "compilation": 1}
+        todo = list(albums)
+        if cfg["shuffle"]:
+            random.shuffle(todo)
+        todo.sort(key=lambda a: rank.get(a.get("album_type"), 2))
+        if cfg["shuffle"]:                                     # read-before albums first, plus one new
+            known = [a for a in todo if a["id"] in self.c["yt_tracks"]]
+            new = [a for a in todo if a["id"] not in self.c["yt_tracks"]]
+            todo = new[:1] + known + new[1:]
+        tracks, good, opened = [], 0, 0
+        while todo and (opened < MAX_ALBUMS or (not good and opened < 2 * MAX_ALBUMS)) and good < want:
+            al = todo.pop(0)
+            if cfg["originals_only"] and re.search(_NOT_ORIGINAL_ALBUM, al.get("name", "")):
+                continue
+            for t in self.album_tracks(al["id"], al.get("album_type")):
+                tracks.append(t)
+                good += bool(usable(t))
+            opened += 1
+        return tracks, {"artist": artist["name"], "albums": opened, "albums_total": len(albums), "usable": good,
+                        "list_pages": 0 if cached else 1, "cached": cached}
+
+    def search_songs(self, query, limit):
+        res = self._call(self.ytm.search, _yt_query(query), filter="songs", limit=max(20, min(int(limit), 100))) or []
+        return [k for k in (_yt_track(t) for t in res) if k]
+
+
+def _yt_ok(res):
+    return ("SUCCEEDED" in str(res.get("status", "")).upper()) if isinstance(res, dict) else bool(res)
+
+
+def build_youtube(cfg, dry_run=False, quiet=False, progress=None, stop=None):
+    """build() for a playlist whose service is YouTube Music. Same result keys as build()."""
+    import SpotP_YTM                                           # only needed for YouTube Music playlists
+    try:
+        ytm = SpotP_YTM.connect()
+    except SpotP_YTM.YTMError as e:
+        raise SpotPError(str(e).replace("Run:  python SpotP_YTM.py --setup",
+                                        "Open the YouTube Music page in SpotP and connect it."))
+    say(f"Building '{cfg['playlist_name']}' on YouTube Music...", quiet)
+    cache = _cache_load()
+    src = YTSource(ytm, cache, stop=stop, quiet=quiet)
+    try:
+        tracks = collect_tracks(None, cfg, quiet, progress, yt=src)
+    finally:
+        _cache_save(cache)
+    if not tracks:
+        raise SpotPError(f"No songs found on YouTube Music for {cfg['_key']}. Check the artist names.")
+    say(f"Picked {len(tracks)} tracks.", quiet)
+    result = {"name": cfg["playlist_name"], "id": None, "url": None, "embed_url": None, "tracks": len(tracks),
+              "created": False, "dry_run": dry_run, "service": "youtube",
+              "picked": [t["label"] for t in tracks], "failed": 0,
+              "missing": cfg.get("_missing", []), "listed": len(cfg["songs"]) + len(cfg["albums"]),
+              "kind": cfg["kind"]}
+    if dry_run:
+        for i, t in enumerate(tracks, 1):
+            say(f"  {i:3}. {t['label']}", quiet)
+        say("Dry run: nothing was changed on YouTube Music.", quiet)
+        return result
+
+    vids = [t["uri"][3:] for t in tracks]
+    stamp = datetime.now().strftime("%b %d, %Y")
+    desc = (cfg["description"] + f" Updated {stamp}.").strip()[:300]
+    privacy = "PUBLIC" if cfg["public"] else "PRIVATE"
+    state = read_json(STATE_FILE, {})
+    key = YT_PREFIX + cfg["_key"]
+    pid = state.get(key) if isinstance(state, dict) else None
+    current = None
+    if pid:
+        try:
+            current = (ytm.get_playlist(pid, limit=None) or {}).get("tracks")
+        except Exception:
+            current = None                                     # deleted on YouTube Music: make it again
+        if current is None:
+            pid = None
+    try:
+        if not pid:
+            pid = ytm.create_playlist(cfg["playlist_name"], desc, privacy_status=privacy)
+            if not isinstance(pid, str) or not pid:
+                raise SpotPError(f"YouTube Music didn't create '{cfg['playlist_name']}': {str(pid)[:150]}")
+            _remember(key, pid)
+            current, result["created"] = [], True
+        # change only what's different: songs no longer picked go, new songs come in
+        want, seen_now, drop = set(vids), set(), []
+        for t in current:
+            v = t.get("videoId")
+            if t.get("setVideoId") and (v not in want or v in seen_now):
+                drop.append({"videoId": v, "setVideoId": t["setVideoId"]})
+            seen_now.add(v)
+        for i in range(0, len(drop), 100):
+            ytm.remove_playlist_items(pid, drop[i:i + 100])
+        have = {t.get("videoId") for t in current} - {d["videoId"] for d in drop}
+        add = [v for v in vids if v not in have]
+        result["failed"] = SpotP_YTM._add(ytm, pid, add) if add else 0
+        if not result["created"]:
+            ytm.edit_playlist(pid, title=cfg["playlist_name"], description=desc, privacyStatus=privacy)
+    except SpotPError:
+        raise
+    except Exception as e:
+        raise SpotPError(f"YouTube Music refused the change ({str(e)[:150]}). Try again in a minute.")
+    url = f"https://music.youtube.com/playlist?list={pid}"
+    say(("Created" if result["created"] else "Refreshed") + f" '{cfg['playlist_name']}' on YouTube Music with "
+        f"{len(vids) - result['failed']} songs" + (f" ({result['failed']} refused)" if result["failed"] else "") + ":", quiet)
+    say(f"  {url}", quiet)
+    result.update(id=pid, url=url, tracks=len(vids) - result["failed"])
+    return result
+
+
 def build_all(dry_run=False, quiet=False, allow_login=True):
     """Build every playlist in playlists\\. Returns {name: result or error message}."""
     names = list_playlists()
     if not names:
         raise SpotPError("No playlist files in the playlists folder. Copy playlists\\_template.json to start one.")
-    sp = connect(allow_login=allow_login, quiet=quiet)
-    out = {}
+    sp, out = None, {}
     for n in names:
         try:
+            if sp is None and load_playlist(n)["service"] == "spotify":
+                sp = connect(allow_login=allow_login, quiet=quiet)    # only when a Spotify playlist needs it
             out[n] = build(n, dry_run=dry_run, sp=sp, quiet=quiet)
         except SpotPError as e:
             say(f"{n}: {e}", quiet)
@@ -987,10 +1447,15 @@ def build_all(dry_run=False, quiet=False, allow_login=True):
     return out
 
 
-def saved_playlist_url(name):
+def saved_playlist_url(name, service="spotify"):
     """The link of a playlist SpotP already made (no Spotify call), or None."""
     state = read_json(STATE_FILE, {})
-    pid = state.get(name) if isinstance(state, dict) else None
+    if not isinstance(state, dict):
+        return None
+    if service == "youtube":
+        pid = state.get(YT_PREFIX + name)
+        return f"https://music.youtube.com/playlist?list={pid}" if pid else None
+    pid = state.get(name)
     return f"https://open.spotify.com/playlist/{pid}" if pid else None
 
 
