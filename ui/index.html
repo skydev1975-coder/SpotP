@@ -105,6 +105,11 @@ input[type=range]{accent-color:var(--accent)}
   background:var(--accent-soft);color:var(--accent)}
 .steps>li.done::before{content:"✓";background:var(--ok-soft);color:var(--ok)}
 kbd{background:var(--card2);border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 6px;font-size:12px;font-family:inherit}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:2px 0 4px}
+.seg button{background:transparent;border:0;color:var(--muted);padding:7px 14px;font:inherit;cursor:pointer}
+.seg button.on{background:var(--accent);color:var(--on-accent)}
+.badge.svc.yt{color:#e5484d;border-color:#e5484d66}.badge.svc.sp{color:#1fae5b;border-color:#1fae5b66}
+.warn-text{color:#ffb44c}
 .support-btns{display:flex;flex-direction:column;gap:8px;align-items:stretch}
 .btc{align-items:center;gap:8px;flex-wrap:nowrap}
 .btc code{flex:1;word-break:break-all;padding:6px 8px;user-select:all}
@@ -144,6 +149,30 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .toast{position:fixed;top:16px;right:20px;background:var(--card);border:1px solid var(--line2);border-left:3px solid var(--accent);border-radius:6px;padding:10px 14px;z-index:60;box-shadow:var(--shadow);display:none;max-width:420px}
 .toast.show{display:block}
 .toast.bad{border-left-color:var(--bad)}
+/* make page: three big choices */
+.choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin-bottom:22px}
+.choice{display:flex;flex-direction:column;align-items:flex-start;gap:10px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px;min-height:190px;transition:border-color .15s,transform .15s}
+.choice:hover{border-color:var(--accent);transform:translateY(-2px)}
+.choice .ic{width:52px;height:52px;border-radius:12px;display:grid;place-items:center;color:#fff}
+.choice .ic svg{width:28px;height:28px}
+.choice b{font-size:17px}
+.choice span{color:var(--muted);font-size:13px;line-height:1.5}
+.choice em{margin-top:auto;font-style:normal;color:var(--accent);font-weight:600;font-size:13.5px}
+.ic.sp{background:#1db954}.ic.yt{background:#e5484d}.ic.ost{background:#7c5cff}
+.tile.ost{background:rgba(124,92,255,.14);color:#7c5cff}
+details.more{margin-top:16px;border-top:1px solid var(--line);padding-top:8px}
+details.more summary{cursor:pointer;color:var(--accent);font-weight:600;padding:6px 0;list-style:none}
+details.more summary::before{content:"▸ ";}
+details.more[open] summary::before{content:"▾ ";}
+.albums{display:flex;flex-direction:column;gap:8px;margin-top:12px;max-height:330px;overflow:auto}
+.album{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;font-weight:400;margin:0}
+.album:hover{border-color:var(--muted)}
+.album.on{border-color:var(--accent);background:var(--accent-soft)}
+.album img,.album .noimg{width:48px;height:48px;border-radius:6px;object-fit:cover;flex:none;background:var(--card2)}
+.album .t{flex:1;min-width:0}
+.album .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.album input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+.stepno{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:12px;margin-right:8px}
 .page{display:none}.page.on{display:block}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media(max-width:1000px){.two{grid-template-columns:1fr}.songs{columns:1}}
@@ -154,7 +183,8 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
   <aside class="side">
     <div class="brand"><img src="icon.png" alt=""><div><b>SpotP</b><small>Playlist manager</small></div></div>
     <nav class="nav" id="nav">
-      <button data-page="playlists" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h13M3 12h13M3 18h8"/><circle cx="18" cy="17" r="3"/><path d="M21 17V5l-3 1"/></svg>My Playlists</button>
+      <button data-page="make" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Make a playlist</button>
+      <button data-page="playlists"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h13M3 12h13M3 18h8"/><circle cx="18" cy="17" r="3"/><path d="M21 17V5l-3 1"/></svg>My Playlists</button>
       <button data-page="backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v3h16v-3"/></svg>Backup</button>
       <button data-page="youtube"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>YouTube Music</button>
       <button data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Settings</button>
@@ -165,12 +195,27 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
   </aside>
 
   <main>
+    <!-- ================= MAKE ================= -->
+    <section class="page on" id="page-make">
+      <h1>Make a playlist</h1>
+      <p class="sub">Pick what you want to make. SpotP finds the songs and puts the playlist in your account.</p>
+      <div class="choices">
+        <button class="choice" onclick="editPlaylist(null,'spotify')"><div class="ic sp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9.5c4-1.3 8.5-1 12 1M7 13c3.3-1 6.8-.7 9.5.8M8 16.3c2.5-.7 5-.5 7 .6"/></svg></div>
+          <b>Spotify playlist</b><span>Type a few artists (or exact songs). SpotP makes a fresh mix from their albums.</span><em>Start →</em></button>
+        <button class="choice" onclick="editPlaylist(null,'youtube')"><div class="ic yt"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 8.5l6 3.5-6 3.5z"/></svg></div>
+          <b>YouTube Music playlist</b><span>The same, made on YouTube Music. It shows up in SimpMusic too.</span><em id="yt-choice-note">Start →</em></button>
+        <button class="choice" onclick="editSoundtrack()"><div class="ic ost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11.5" r="1" fill="currentColor"/><circle cx="18" cy="14" r="1" fill="currentColor"/></svg></div>
+          <b>Game / Movie soundtrack</b><span>Type a game or movie, like <i>Need for Speed The Run</i>. Pick the soundtrack, done.</span><em>Start →</em></button>
+      </div>
+      <div class="card small muted" id="make-tip">Tip: after a playlist is made, <b>My playlists</b> lets you refresh it for a new mix, edit it or open it.</div>
+    </section>
+
     <!-- ================= PLAYLISTS ================= -->
-    <section class="page on" id="page-playlists">
+    <section class="page" id="page-playlists">
       <h1>My playlists</h1>
-      <p class="sub">Each playlist picks songs from the artists you choose and puts them in your Spotify account. Click <b>Refresh</b> for a fresh mix any time.</p>
+      <p class="sub">Each playlist picks songs from the artists you choose and puts them in your Spotify or YouTube Music account. Click <b>Refresh</b> for a fresh mix any time.</p>
       <div class="bar">
-        <button class="btn primary big" onclick="editPlaylist()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>New playlist</button>
+        <button class="btn primary big" onclick="show('make')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>New playlist</button>
         <button class="btn" onclick="run('build_all')">Refresh all</button>
       </div>
       <div class="grid" id="pl-list"></div>
@@ -251,7 +296,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 "use strict";
 const KEY = new URLSearchParams(location.hash.slice(1)).get("key") || "";
-let S = null, polling = null, page = "playlists", lastJobShown = null;
+let S = null, polling = null, page = "make", lastJobShown = null;
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -283,9 +328,12 @@ function drawStatus(){
      <div><span class="dot ${S.youtube?"ok":"no"}"></span>YouTube Music ${S.youtube?"connected":"not connected"}</div>
      <div style="opacity:.7">SpotP ${esc(S.version)}</div>`;
 }
+let firstView = true;
 function render(){
   if (!S) return;
+  if (firstView){ firstView = false; if (S.playlists.length) { show("playlists"); return; } }
   drawStatus();
+  const yn = $("#yt-choice-note"); if (yn) yn.textContent = S.youtube ? "Start →" : "Connect YouTube Music first →";
   drawPlaylists(); drawBackup(); drawYouTube(); drawSettings();
   if ((!S.client_id || !S.spotify) && !setupShownOnce){ setupShownOnce = true; openSetup(); }
 }
@@ -294,52 +342,145 @@ let setupShownOnce = false;
 /* ---------------- playlists */
 function drawPlaylists(){
   const el = $("#pl-list");
-  if (!S.playlists.length){ el.innerHTML = `<div class="card empty" style="grid-column:1/-1"><h2>No playlists yet</h2><p>Click <b>New playlist</b>, give it a name and a few artists you like.</p></div>`; return; }
+  if (!S.playlists.length){ el.innerHTML = `<div class="card empty" style="grid-column:1/-1"><h2>No playlists yet</h2><p>Click <b>New playlist</b> to make your first one.</p></div>`; return; }
   el.innerHTML = S.playlists.map(p => {
     if (p.error) return `<div class="card pl"><h3>${esc(p.key)}</h3><div class="warn red small">${esc(p.error)}</div><div class="actions"><button class="btn danger" data-k="${esc(p.key)}" data-n="${esc(p.key)}" onclick="delPlaylist(this.dataset.k,this.dataset.n)">Delete</button></div></div>`;
     const shown = p.artists.slice(0,6).map(a=>`<span class="chip">${esc(a)}</span>`).join("") + (p.artists.length>6?`<span class="chip">+${p.artists.length-6} more</span>`:"");
     return `<div class="card pl">
-      <div class="pl-top"><div class="tile">${esc((p.name||"?").trim()[0].toUpperCase())}</div>
-        <div><h3>${esc(p.name)}</h3><div class="row small muted" style="margin-top:4px">${p.songs} songs · ${plural(p.artists.length || p.searches, p.artists.length?"artist":"search", p.artists.length?"artists":"searches")} <span class="badge ${p.public?"pub":""}">${p.public?"Public":"Private"}</span></div></div></div>
+      <div class="pl-top"><div class="tile ${p.kind==="soundtrack"?"ost":""}">${p.kind==="soundtrack"?"🎮":esc((p.name||"?").trim()[0].toUpperCase())}</div>
+        <div><h3>${esc(p.name)}</h3><div class="row small muted" style="margin-top:4px">${p.kind==="soundtrack" ? "Soundtrack · " + plural(p.albums,"album","albums") + (p.listed ? " + " + plural(p.listed,"song","songs") : "") : p.songs + " songs · " + (p.listed ? plural(p.listed, "listed song", "listed songs") : plural(p.artists.length || p.searches, p.artists.length?"artist":"search", p.artists.length?"artists":"searches"))} <span class="badge ${p.public?"pub":""}">${p.public?"Public":"Private"}</span> <span class="badge svc ${p.service==="youtube"?"yt":"sp"}">${where(p)}</span></div></div></div>
       <div class="chips">${shown}</div>
-      <div class="small muted">${p.url ? "On Spotify" + (p.updated? " · updated " + ago(p.updated):"") : "Not on Spotify yet. Click Refresh to make it."}</div>
+      <div class="small muted">${p.url ? "On " + where(p) + (p.updated? " · updated " + ago(p.updated):"") : "Not on " + where(p) + " yet. Click Refresh to make it."}</div>
       <div class="actions">
         <button class="btn primary" data-k="${esc(p.key)}" onclick="run('build',{key:this.dataset.k})">Refresh</button>
         <button class="btn" data-k="${esc(p.key)}" onclick="run('build',{key:this.dataset.k,dry:true})">Preview songs</button>
-        ${p.url?`<button class="btn cyan" data-u="${esc(p.url)}" onclick="openU(this)">Open in Spotify</button>`:""}
+        ${p.url?`<button class="btn cyan" data-u="${esc(p.url)}" onclick="openU(this)">Open in ${where(p)}</button>`:""}
         <button class="btn ghost" data-k="${esc(p.key)}" onclick="editPlaylist(this.dataset.k)">Edit</button>
         <button class="btn ghost danger" data-k="${esc(p.key)}" data-n="${esc(p.name)}" onclick="delPlaylist(this.dataset.k,this.dataset.n)">Delete</button>
       </div></div>`;
   }).join("");
 }
+function where(p){ return p && p.service==="youtube" ? "YouTube Music" : "Spotify"; }
 function plural(n, one, many){ return `${n} ${n===1?one:many}`; }
 function ago(ts){ const s=Date.now()/1000-ts; if(s<120)return "just now"; if(s<3600)return Math.round(s/60)+" min ago"; if(s<86400)return Math.round(s/3600)+" h ago"; return Math.round(s/86400)+" days ago"; }
 
-async function editPlaylist(key){
-  let p = {name:"", artists:[], songs:50, public:false, skip_explicit:false, originals_only:true, description:""};
-  if (key){ const d = await api("playlist_detail",{key}); if (!d.ok) return; p = d; }
+async function editPlaylist(key, preset){
+  let p = {name:"", artists:[], songs:50, public:false, skip_explicit:false, originals_only:true, description:"", service: preset==="youtube"?"youtube":"spotify"};
+  if (key){ const d = await api("playlist_detail",{key}); if (!d.ok) return; if (d.kind==="soundtrack") return editSoundtrack(key, d); p = d; }
   modal(`<h2>${key?"Edit playlist":"New playlist"}</h2>
-    <label for="f-name">Name</label><input type="text" id="f-name" maxlength="90" value="${esc(p.name)}" placeholder="e.g. Evening Jazz">
-    <label for="f-art">Artists to pick songs from</label>
-    <textarea id="f-art" placeholder="One artist per line, for example:&#10;Norah Jones&#10;Gregory Porter&#10;Diana Krall">${esc(p.artists.join("\n"))}</textarea>
-    <div class="hint">Write the names exactly as Spotify shows them. SpotP reads each artist's albums and singles and picks a fresh mix from them.</div>
+    <label><span class="stepno">1</span>Where should it go?</label>
+    <div class="seg" id="f-svc"><button type="button" data-v="spotify" class="${p.service!=="youtube"?"on":""}">Spotify</button><button type="button" data-v="youtube" class="${p.service==="youtube"?"on":""}">YouTube Music</button></div>
+    <div class="hint" id="f-svc-hint"></div>
+    <label for="f-name"><span class="stepno">2</span>Name</label><input type="text" id="f-name" maxlength="90" value="${esc(p.name)}" placeholder="e.g. Evening Jazz">
+    <label for="f-art"><span class="stepno">3</span>Artists (one per line)</label>
+    <textarea id="f-art" placeholder="Norah Jones&#10;Gregory Porter&#10;Diana Krall - The Look of Love">${esc(p.artists.join("\n"))}</textarea>
+    <div class="hint">An artist gives a mix of their songs. <b>Artist - Song</b> or a pasted <b>Song, Artist</b> list adds those exact songs.</div>
     ${p.other_searches && p.other_searches.length ? `<div class="hint">This playlist also has ${p.other_searches.length} other search(es) from its file; they're kept.</div>`:""}
-    <label for="f-songs">Number of songs: <span id="f-songs-v">${p.songs}</span></label>
+    <label for="f-songs"><span class="stepno">4</span>How many songs: <span id="f-songs-v">${p.songs}</span></label>
     <input type="range" id="f-songs" min="10" max="300" step="5" value="${Math.min(300,p.songs)}" oninput="$('#f-songs-v').textContent=this.value" style="width:100%">
-    <label class="switch"><input type="checkbox" id="f-pub" ${p.public?"checked":""}><span></span>Public (anyone can find and follow it)</label><br>
-    <label class="switch"><input type="checkbox" id="f-orig" ${p.originals_only?"checked":""}><span></span>Original versions only</label>
-    <div class="hint" style="margin-left:52px">Leaves out live, demo, rough mix, remix, instrumental and edit versions and compilations. Remasters are kept.</div>
-    <label class="switch"><input type="checkbox" id="f-exp" ${p.skip_explicit?"checked":""}><span></span>Leave out explicit songs</label>
-    <div class="foot"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary" id="f-save">Save</button></div>`);
-  $("#f-save").onclick = async () => {
-    const d = await api("save_playlist", {key: key||"", name: $("#f-name").value, artists: $("#f-art").value, songs: +$("#f-songs").value,
-      public: $("#f-pub").checked, skip_explicit: $("#f-exp").checked, originals_only: $("#f-orig").checked, description: p.description});
-    if (d.ok){ closeModal(); await refresh(); toast(key ? "Saved." : "Playlist added. Click Refresh to put it on Spotify."); }
+    <details class="more"><summary>More options</summary>
+      <label class="switch"><input type="checkbox" id="f-orig" ${p.originals_only?"checked":""}><span></span>Original versions only (no live, demo or remix)</label><br>
+      <label class="switch"><input type="checkbox" id="f-exp" ${p.skip_explicit?"checked":""}><span></span>Leave out explicit songs</label><br>
+      <label class="switch"><input type="checkbox" id="f-pub" ${p.public?"checked":""}><span></span>Public (anyone can find it)</label>
+    </details>
+    <div class="foot"><button class="btn ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn" id="f-save">Save only</button><button class="btn primary" id="f-make">${key?"Save and refresh":"Make it"}</button></div>`);
+  let svc = p.service==="youtube" ? "youtube" : "spotify";
+  const svcHint = () => {
+    const changed = key && p.service !== svc;
+    $("#f-svc-hint").innerHTML = (svc==="youtube" && !S.youtube) ? `<span class="warn-text">Connect YouTube Music first.</span> <button class="btn ghost small" onclick="closeModal();show('youtube')">How</button>`
+      : changed ? `SpotP makes a new playlist on ${where({service: svc})}. The one on ${where(p)} stays as it is.` : "";
   };
+  document.querySelectorAll("#f-svc button").forEach(b => b.onclick = () => {
+    svc = b.dataset.v; document.querySelectorAll("#f-svc button").forEach(x => x.classList.toggle("on", x===b)); svcHint(); });
+  svcHint();
+  const save = async (make) => {
+    const d = await api("save_playlist", {key: key||"", name: $("#f-name").value, artists: $("#f-art").value, songs: +$("#f-songs").value,
+      public: $("#f-pub").checked, skip_explicit: $("#f-exp").checked, originals_only: $("#f-orig").checked, description: p.description, service: svc});
+    if (!d.ok) return;
+    closeModal(); await refresh(); show("playlists");
+    if (make) run("build", {key: d.key}); else toast(key ? "Saved." : `Saved. Click Refresh to put it on ${where({service: svc})}.`);
+  };
+  $("#f-save").onclick = () => save(false);
+  $("#f-make").onclick = () => save(true);
   setTimeout(()=>$("#f-name").focus(), 50);
 }
+
+/* ---------------- soundtrack maker */
+async function editSoundtrack(key, detail){
+  let p = {name:"", albums:[], song_lines:[], public:false, skip_explicit:false, service:"spotify"};
+  if (key){ p = detail || await api("playlist_detail",{key}); if (!p.ok && !detail) return; }
+  let svc = p.service==="youtube" ? "youtube" : "spotify";
+  const picked = new Map((p.albums||[]).map(a => [a.id, a]));
+  let found = [...picked.values()];
+  modal(`<h2>${key?"Edit soundtrack":"Game / Movie soundtrack"}</h2>
+    <label><span class="stepno">1</span>Where should it go?</label>
+    <div class="seg" id="o-svc"><button type="button" data-v="spotify" class="${svc!=="youtube"?"on":""}">Spotify</button><button type="button" data-v="youtube" class="${svc==="youtube"?"on":""}">YouTube Music</button></div>
+    <div class="hint" id="o-svc-hint"></div>
+    <label for="o-q"><span class="stepno">2</span>Game or movie name</label>
+    <div class="row"><input type="text" id="o-q" style="flex:1" maxlength="120" placeholder="e.g. Need for Speed The Run">
+      <button class="btn primary" id="o-find">Search</button></div>
+    <div id="o-res"></div>
+    <details class="more" ${(p.song_lines||[]).length?"open":""}><summary>Songs not on an album? Paste the tracklist</summary>
+      <textarea id="o-songs" placeholder="One per line, Song, Artist  or  Artist - Song:&#10;Lonely Boy, The Black Keys&#10;Ladytron - Ghosts">${esc((p.song_lines||[]).join("\n"))}</textarea>
+      <div class="hint">Licensed songs (the bands you hear while playing) often aren't on a soundtrack album. Copy the list from Wikipedia or a fan site.</div>
+    </details>
+    <label for="o-name"><span class="stepno">3</span>Playlist name</label><input type="text" id="o-name" maxlength="90" value="${esc(p.name)}" placeholder="Filled in when you pick a soundtrack">
+    <details class="more"><summary>More options</summary>
+      <label class="switch"><input type="checkbox" id="o-exp" ${p.skip_explicit?"checked":""}><span></span>Leave out explicit songs</label><br>
+      <label class="switch"><input type="checkbox" id="o-pub" ${p.public?"checked":""}><span></span>Public (anyone can find it)</label>
+    </details>
+    <div class="foot"><button class="btn ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn" id="o-save">Save only</button><button class="btn primary" id="o-make">${key?"Save and refresh":"Make it"}</button></div>`);
+  const drawRes = (msg) => {
+    const el = $("#o-res");
+    if (msg){ el.innerHTML = `<div class="hint">${msg}</div>`; return; }
+    if (!found.length){ el.innerHTML = ""; return; }
+    el.innerHTML = `<div class="hint">Tick the soundtrack(s) you want. Songs are added in album order.</div><div class="albums">` + found.map(a => `
+      <label class="album ${picked.has(a.id)?"on":""}"><input type="checkbox" data-id="${esc(a.id)}" ${picked.has(a.id)?"checked":""}>
+        ${a.image?`<img src="${esc(a.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`:`<div class="noimg"></div>`}
+        <div class="t"><b>${esc(a.name)}</b><span class="small muted">${esc(a.artist||"")}${a.year?" · "+esc(a.year):""}${a.tracks?" · "+plural(a.tracks,"song","songs"):""}</span></div></label>`).join("") + `</div>`;
+    el.querySelectorAll(".album input").forEach(c => c.onchange = () => {
+      const a = found.find(x => x.id === c.dataset.id);
+      if (c.checked) picked.set(a.id, a); else picked.delete(a.id);
+      c.closest(".album").classList.toggle("on", c.checked);
+      if (c.checked && !$("#o-name").value.trim()) $("#o-name").value = a.name.slice(0, 90);
+    });
+  };
+  const svcHint = () => {
+    $("#o-svc-hint").innerHTML = (svc==="youtube" && !S.youtube) ? `<span class="warn-text">Connect YouTube Music first.</span> <button class="btn ghost small" onclick="closeModal();show('youtube')">How</button>` : "";
+  };
+  document.querySelectorAll("#o-svc button").forEach(b => b.onclick = () => {
+    if (svc === b.dataset.v) return;
+    svc = b.dataset.v; document.querySelectorAll("#o-svc button").forEach(x => x.classList.toggle("on", x===b));
+    picked.clear(); found = []; svcHint(); drawRes(`Search again: albums are different on ${where({service: svc})}.`);
+  });
+  svcHint(); drawRes();
+  const find = async () => {
+    const q = $("#o-q").value.trim(); if (!q) { $("#o-q").focus(); return; }
+    $("#o-find").disabled = true; drawRes("Searching...");
+    const d = await api("find_albums", {query: q, service: svc});
+    $("#o-find").disabled = false;
+    if (!d.ok) { drawRes(""); return; }
+    found = [...picked.values(), ...d.albums.filter(a => !picked.has(a.id))];
+    if (!d.albums.length) drawRes(`Nothing found on ${where({service: svc})}. Try a shorter name, or paste the tracklist below.`); else drawRes();
+  };
+  $("#o-find").onclick = find;
+  $("#o-q").onkeydown = e => { if (e.key === "Enter") find(); };
+  const save = async (make) => {
+    const d = await api("save_soundtrack", {key: key||"", name: $("#o-name").value, service: svc, albums: [...picked.values()],
+      songs: $("#o-songs").value, public: $("#o-pub").checked, skip_explicit: $("#o-exp").checked});
+    if (!d.ok) return;
+    closeModal(); await refresh(); show("playlists");
+    if (make) run("build", {key: d.key}); else toast("Saved. Click Refresh to make it.");
+  };
+  $("#o-save").onclick = () => save(false);
+  $("#o-make").onclick = () => save(true);
+  setTimeout(()=>$("#o-q").focus(), 50);
+}
 function delPlaylist(key, name){
-  confirmBox(`Delete "${name}" from SpotP?`, "SpotP stops updating it. The playlist on Spotify stays; delete it there yourself if you want it gone.",
+  const pl = (S.playlists||[]).find(x => x.key===key);
+  confirmBox(`Delete "${name}" from SpotP?`, `SpotP stops updating it. The playlist on ${where(pl)} stays; delete it there yourself if you want it gone.`,
     async () => { const d = await api("delete_playlist",{key}); if (d.ok){ toast("Deleted from SpotP."); refresh(); } });
 }
 
@@ -504,10 +645,13 @@ function result(j){
   if (j.kind==="build"){
     lastSongs = {name: r.name, songs: r.picked||[]};
     const more = `<button class="btn copy" onclick="showSongs()">Show the ${r.tracks} songs</button>`;
-    const short = (r.requested && r.tracks < r.requested) ? `<div class="warn small">You asked for ${r.requested} songs, but Spotify only had ${r.tracks} different songs by these artists (duplicates, live copies and very short or long tracks are left out). Add more artists to get more songs.</div>` : "";
-    if (r.dry_run) return `<div class="ok-box">Preview: ${r.tracks} songs would go in <b>${esc(r.name)}</b>. Nothing was changed. Click <b>Refresh</b> to put them on Spotify. ${more}</div>${short}`;
+    const svc = where(r);
+    const miss = (r.missing||[]).length ? `<div class="warn small">Not found on ${svc} (${r.missing.length}): ${r.missing.map(esc).join("; ")}. Check the spelling, or the song may not be on ${svc}.</div>` : "";
+    const short = (r.kind!=="soundtrack" && r.requested && r.tracks < r.requested && !r.failed && !r.listed) ? `<div class="warn small">You asked for ${r.requested} songs, but ${svc} only had ${r.tracks} different songs by these artists (duplicates, live copies and very short or long tracks are left out). Add more artists to get more songs.</div>` : "";
+    if (r.dry_run) return `<div class="ok-box">Preview: ${r.tracks} songs would go in <b>${esc(r.name)}</b>. Nothing was changed. Click <b>Refresh</b> to put them on ${svc}. ${more}</div>${miss}${short}`;
+    const refused = r.failed ? `<div class="warn small">YouTube Music refused ${r.failed} song(s). Click Refresh later to try them again.</div>` : "";
     return `<div class="ok-box">${r.created?"Created":"Refreshed"} <b>${esc(r.name)}</b> with ${r.tracks} songs.
-      <button class="btn cyan copy" data-u="${esc(r.url)}" onclick="openU(this)">Open in Spotify</button> ${more}</div>${short}`;
+      <button class="btn cyan copy" data-u="${esc(r.url)}" onclick="openU(this)">Open in ${svc}</button> ${more}</div>${miss}${short}${refused}`;
   }
   if (j.kind==="build_all") return `<table>${Object.entries(r.playlists||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.ok?`<span class="yes">✓</span>${v.tracks} songs`:`<span class="no">✕</span>${esc(v.message)}`}</td></tr>`).join("")}</table>`;
   if (j.kind==="backup") return `<div class="ok-box">Backup saved. <button class="btn copy" onclick="api('open',{what:'backups'})">Open backups folder</button> <button class="btn cyan copy" onclick="show('youtube')">Copy to YouTube Music</button></div>`;

@@ -1,5 +1,59 @@
 # SpotP - Changelog
 
+## v1.4.1 - Dec 12, 2026: Smarter song search
+
+**Fixed**
+- Pasted tracklists written as **Song, Artist** ("Lonely Boy, The Black Keys") found nothing: SpotP read each line as an artist name. Now a pasted list where most lines have a comma is read as Song, Artist. The artist is after the **last** comma, so "Heartbroken, In Disrepair, Dan Auerbach" works. A lone "Earth, Wind & Fire" among artist names is still an artist.
+- **Song - Artist** (the other way round) is found too.
+- Curly apostrophes (Devil’s, Don’t) match normal ones.
+
+**Changed**
+- Smarter search for listed songs: if the exact search misses, SpotP leaves out "(Remastered)"-style extras and "feat. ..." artists, then tries the title alone and checks the artist itself. Extra searches only happen for songs not found yet.
+- Songs SpotP couldn't find before are searched again right away (not after 7 days).
+- The soundtrack window says which line it can't read, instead of skipping it.
+
+## v1.4.0 - Dec 12, 2026: Make a playlist + Game / Movie soundtracks
+
+**New**
+- **Make a playlist** page (SpotP opens here when you have no playlists yet) with three big choices: **Spotify playlist**, **YouTube Music playlist** and **Game / Movie soundtrack**.
+- **Soundtrack maker.** Type a game or movie name (e.g. *Need for Speed The Run*), tick the soundtrack album(s) from the results with their covers, and click **Make it**. Songs go in album order. Short game tracks are kept. Works on Spotify and YouTube Music.
+- Licensed songs that aren't on any album: paste the tracklist ("Artist - Song", one per line) in the same window.
+- Soundtrack playlists show a 🎮 tile and "Soundtrack · 1 album + 3 songs" on their card. **Edit** opens the soundtrack window again.
+
+**Changed**
+- Simpler playlist form: numbered steps (where, name, artists, how many songs). Original versions, explicit and public are under **More options**.
+- **Make it** saves and builds in one click; **Save only** just saves.
+- Gentler on Spotify: SpotP now waits 1 second between Spotify requests (was half a second), 2 seconds for a day after Spotify says "slow down", up to 6 seconds.
+
+## v1.3.2 - Dec 12, 2026: Song lists
+
+**New**
+- **Exact songs.** In the artists box, a line like `Peggy Lee - Johnny Guitar` adds that exact song; a plain `Peggy Lee` line still gives a mix from her albums. Mix both in one playlist. Paste a whole tracklist and SpotP finds each song on Spotify or YouTube Music.
+- Listed songs come first, in your order, and are always all added (even past the song number); the artist mix fills the rest without repeating them.
+- SpotP picks the right version: the listed artist (not a cover by someone else), the original over live copies, the album over a compilation. "Part 1" and "Part 2" stay separate.
+- Songs it can't find are listed by name after a Refresh or Preview.
+- Found songs are remembered, so the next Refresh doesn't search again.
+
+**Fixed**
+- A comma no longer splits a line when you list one per line, so "Jingle, Jangle, Jingle" or "Earth, Wind & Fire" stay whole. A single line like `A, B, C` still means three.
+
+## v1.3.1 - Dec 11, 2026: Dub versions
+
+**Fixed**
+- **Original versions only** now also leaves out dub versions ("Dub Version", "(Dub)") and whole dub albums, on Spotify and YouTube Music. Found with a real Bob Marley playlist on YouTube Music.
+
+## v1.3.0 - Dec 11, 2026: Playlists on YouTube Music
+
+**New**
+- **Make it on: Spotify or YouTube Music.** A new choice when you make or edit a playlist. YouTube Music playlists pick songs straight from YouTube Music's catalog, with the same rules as Spotify ones: artist limit, originals only, no explicit, no duplicates, fresh mix on every Refresh. They show up in SimpMusic too.
+- Cards show where each playlist lives, with **Open in Spotify** or **Open in YouTube Music**.
+- A YouTube Music Refresh changes only the songs that differ, so the playlist keeps its link and followers.
+- YouTube Music playlists don't need Spotify. Refresh all only signs in to Spotify when a Spotify playlist needs it.
+- Switching a playlist to the other service makes a new playlist there; the old one stays as it is.
+
+**Fixed**
+- Editing a playlist dropped its extra (non-artist) searches, even though the form said they were kept.
+
 ## v1.2.8 - Dec 10, 2026: Support SpotP
 
 **New**
