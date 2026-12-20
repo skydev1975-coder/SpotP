@@ -1150,6 +1150,76 @@ def find_albums_youtube(ytm, query):
     return out[:12]
 
 
+# ---------- MusicBrainz: free music database, for soundtrack tracklists (licensed game songs)
+MB_API = "https://musicbrainz.org/ws/2"
+MB_AGENT = "SpotP/1.5 ( https://antiripple.github.io/apps/spotp.html )"   # MusicBrainz asks apps to name themselves
+_mb_last = [0.0]
+
+
+def _mb_get(path, params):
+    """One MusicBrainz request. They allow about 1 per second, so SpotP waits between calls."""
+    wait = _mb_last[0] + 1.1 - time.time()
+    if wait > 0:
+        time.sleep(wait)
+    try:
+        r = requests.get(MB_API + path, params=dict(params, fmt="json"),
+                         headers={"User-Agent": MB_AGENT, "Accept": "application/json"}, timeout=20)
+    except requests.RequestException:
+        raise SpotPError("Can't reach MusicBrainz right now. Check your internet and try again.")
+    finally:
+        _mb_last[0] = time.time()
+    if r.status_code == 503:
+        raise SpotPError("MusicBrainz is busy. Wait a few seconds and try again.")
+    if not r.ok:
+        raise SpotPError(f"MusicBrainz answered with an error ({r.status_code}). Try again later.")
+    return r.json()
+
+
+def _mb_credit(credits):
+    """'Unkle feat. Nick Cave' from MusicBrainz's artist-credit list."""
+    return "".join(f"{c.get('name') or (c.get('artist') or {}).get('name', '')}{c.get('joinphrase', '')}"
+                   for c in credits or []).strip()
+
+
+def mb_find(query):
+    """Soundtrack releases on MusicBrainz matching a game or movie name, best first."""
+    q = re.sub(r'[+\-&|!(){}\[\]^"~*?:\\/]', " ", " ".join(str(query).split()))[:120].strip()
+    if not q:
+        return []
+    found = (_mb_get("/release/", {"query": f"({q}) AND secondarytype:soundtrack", "limit": 25}) or {}).get("releases") or []
+    if not found:
+        found = (_mb_get("/release/", {"query": q, "limit": 25}) or {}).get("releases") or []
+    out, seen = [], set()
+    for r in found:
+        tracks = r.get("track-count") or sum(m.get("track-count") or 0 for m in r.get("media") or [])
+        artist = _mb_credit(r.get("artist-credit"))
+        key = (_norm(r.get("title", "")), _norm(artist), tracks)
+        if not r.get("id") or not tracks or key in seen:        # the same album in several editions: once
+            continue
+        seen.add(key)
+        out.append({"id": r["id"], "name": r.get("title", ""), "artist": artist,
+                    "year": str(r.get("date") or "")[:4], "tracks": tracks})
+    return out[:8]
+
+
+def mb_tracklist(release_id):
+    """The songs of one MusicBrainz release as 'Artist - Song' lines, in order."""
+    rid = str(release_id or "")
+    if not re.fullmatch(r"[0-9a-f-]{36}", rid):
+        raise SpotPError("That tracklist can't be found.")
+    rel = _mb_get(f"/release/{rid}", {"inc": "recordings artist-credits"}) or {}
+    album_artist = _mb_credit(rel.get("artist-credit"))
+    lines = []
+    for m in rel.get("media") or []:
+        for t in m.get("tracks") or []:
+            title = (t.get("title") or (t.get("recording") or {}).get("title") or "").strip()
+            artist = (_mb_credit(t.get("artist-credit")) or _mb_credit((t.get("recording") or {}).get("artist-credit"))
+                      or album_artist)
+            if title and artist and artist.casefold() != "various artists":
+                lines.append(f"{artist} - {title}")
+    return {"name": rel.get("title", ""), "lines": list(dict.fromkeys(lines))}
+
+
 def build(playlist, dry_run=False, sp=None, quiet=False, allow_login=True, progress=None, stop=None):
     """Build or refresh one playlist. `playlist` is a name in playlists\\ ('MyMix') or a path to a .json.
 

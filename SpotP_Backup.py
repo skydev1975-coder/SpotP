@@ -169,6 +169,80 @@ def backup_all(liked=True, quiet=False, sp=None, allow_login=True, progress=None
     return folder
 
 
+def list_backups():
+    """Backups on this PC, newest first: [{"file", "made", "playlists", "songs"}]."""
+    out = []
+    if not os.path.isdir(BACKUP_DIR):
+        return out
+    for d in sorted(os.listdir(BACKUP_DIR), reverse=True):
+        f = os.path.join(BACKUP_DIR, d, "SpotP_backup.json")
+        if not os.path.isfile(f):
+            continue
+        try:
+            with open(f, encoding="utf-8") as fh:
+                data = json.load(fh)
+            pls = data.get("playlists") or []
+            out.append({"file": d, "made": data.get("made") or d, "playlists": len(pls),
+                        "songs": sum(len(p.get("tracks") or []) for p in pls)})
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def load_backup(folder_name):
+    """One backup by its folder name (as list_backups gives it). Only folders inside the backups folder count."""
+    name = os.path.basename(str(folder_name or ""))
+    f = os.path.join(BACKUP_DIR, name, "SpotP_backup.json")
+    if not name or not os.path.isfile(f):
+        raise SpotPError("That backup isn't there any more. Pick another one.")
+    with open(f, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def restore_backup(folder_name, ids, sp=None, quiet=False, allow_login=True, progress=None, stop=None):
+    """Puts playlists from a backup back on Spotify, as new playlists in your account.
+    A playlist whose name you already have gets ' (restored)' added, so nothing of yours is changed."""
+    data = load_backup(folder_name)
+    want = [p for p in data.get("playlists") or [] if str(p.get("id")) in {str(i) for i in ids}]
+    if not want:
+        raise SpotPError("Tick at least one playlist to restore.")
+    sp = sp or SpotP.connect(allow_login=allow_login, quiet=quiet)
+    me = sp.call("GET", "/me")["id"]
+    names, url = set(), "/me/playlists?limit=50"
+    while url:
+        page = sp.call("GET", url) or {}
+        for pl in page.get("items") or []:
+            if pl and (pl.get("owner") or {}).get("id") == me:
+                names.add(str(pl.get("name", "")).casefold())
+        url = page.get("next")
+    report = []
+    for n, p in enumerate(want):
+        if stop and stop():
+            break
+        if progress:
+            progress(n, len(want), p.get("name", ""))
+        uris = [t["uri"] for t in p.get("tracks") or [] if str(t.get("uri", "")).startswith("spotify:track:")]
+        uris = list(dict.fromkeys(uris))
+        name = p.get("name") or "Playlist"
+        if name.casefold() in names:
+            name = f"{name} (restored)"
+        names.add(name.casefold())
+        if not uris:
+            say(f"  {p.get('name')}: no songs to restore, skipped", quiet)
+            report.append({"name": name, "songs": 0, "url": None})
+            continue
+        made = (data.get("made") or "")[:10]
+        pl = sp.call("POST", "/me/playlists", json={"name": name[:100], "public": False,
+                     "description": (f"Restored by SpotP from the backup of {made}." if made else "Restored by SpotP.")})
+        for i in range(0, len(uris), SpotP.CHUNK):
+            sp.call("POST", f"/playlists/{pl['id']}/items", json={"uris": uris[i:i + SpotP.CHUNK]})
+        say(f"  {name}: {len(uris)} songs", quiet)
+        report.append({"name": name, "songs": len(uris), "url": f"https://open.spotify.com/playlist/{pl['id']}"})
+    if progress:
+        progress(len(want), len(want), "")
+    return report
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     unknown = [a for a in argv if a not in ("--no-liked",)]

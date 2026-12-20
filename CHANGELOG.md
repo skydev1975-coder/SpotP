@@ -1,5 +1,16 @@
 # SpotP - Changelog
 
+## v1.5.0 - Dec 20, 2026: Restore, Import and tracklist lookup
+
+**New**
+- **Restore to Spotify** (Backup page): pick a backup, tick playlists, click Restore. They come back as new private playlists; a name you already have gets "(restored)", so nothing you have is changed.
+- **Import from old folder** (Settings, and in the first-time setup): SpotP finds your other SpotP folders by itself, or you pick one with Browse. Sign-ins, playlists, playlist links and backups are copied; newer files win and the old folder isn't changed.
+- **Find the tracklist online** in the soundtrack window: looks up the game or movie's song list on MusicBrainz (a free music database) and adds it to the list. At most one request per second, as MusicBrainz asks.
+
+**Changed**
+- New SpotP icon: a bold P made of a record with a blue center "spot" and a play button, over playlist lines. Used for the window, tray and desktop shortcut.
+- The Settings page and README say SpotP also talks to MusicBrainz when you look up a tracklist.
+
 ## v1.4.1 - Dec 12, 2026: Smarter song search
 
 **Fixed**

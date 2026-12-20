@@ -8,7 +8,7 @@ SpotP is a free, open-source Windows app that:
 - **backs up** all your playlists and Liked Songs to your PC (JSON and spreadsheet-friendly CSV files)
 - **copies** your playlists to **YouTube Music**, so they also appear in **SimpMusic** and other YouTube Music apps
 
-Everything runs on your own PC. SpotP connects only to Spotify and YouTube Music, and your sign-ins and backups never leave your computer. All the code is plain, readable Python. There's no hidden .exe, so you (or anyone you trust) can check exactly what it does.
+Everything runs on your own PC. SpotP connects only to Spotify, YouTube Music and, when you click **Find the tracklist online**, MusicBrainz (a free music database; SpotP sends it only the game or movie name). Your sign-ins and backups never leave your computer. All the code is plain, readable Python. There's no hidden .exe, so you (or anyone you trust) can check exactly what it does.
 
 ---
 
@@ -45,7 +45,13 @@ When you close the window, SpotP keeps running as an icon next to the clock (bot
 
 ### Game and movie soundtracks
 Click **Make a playlist > Game / Movie soundtrack**, type the name (for example *Need for Speed The Run*) and click **Search**. Tick the soundtrack album, check the playlist name and click **Make it**. The songs go in album order.
-Some games use licensed songs that aren't on any soundtrack album. Open **Songs not on an album?** in the same window and paste the tracklist, one song per line as `Song, Artist` or `Artist - Song` (Wikipedia usually has it).
+Some games use licensed songs that aren't on any soundtrack album. Open **Songs not on an album?** in the same window and paste the tracklist, one song per line as `Song, Artist` or `Artist - Song` (Wikipedia usually has it), or click **Find the tracklist online** to look it up on MusicBrainz.
+
+### Restore playlists from a backup
+Open **Backup > Restore playlists**, pick a backup, tick the playlists and click **Restore**. They're added to Spotify as new, private playlists. If you still have one with the same name, the copy is called "Name (restored)", so nothing you have is changed.
+
+### Moving to a new SpotP folder
+Unzipped a new version somewhere else? Open **Settings > Import from old folder** (or the link in the first-time setup). SpotP finds your old SpotP folders by itself; click **Import**. Your sign-ins, playlists, playlist links and backups come over, and the old folder isn't changed.
 
 ## Using SpotP
 

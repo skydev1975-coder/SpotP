@@ -228,6 +228,9 @@ details.more[open] summary::before{content:"▾ ";}
       <div class="bar"><button class="btn primary big" onclick="run('backup')">Back up now</button>
         <button class="btn" onclick="api('open',{what:'backups'})">Open backups folder</button></div>
       <div id="backup-info"></div>
+      <div class="card"><h2>Restore to Spotify</h2>
+        <p class="muted small" style="margin-top:0">Lost a playlist, or moved to a new account? Put playlists from a backup back on Spotify. They're added as new playlists; nothing you have now is changed.</p>
+        <button class="btn primary" onclick="restoreBox()">Restore playlists</button></div>
       <div class="card">
         <h2>Good to know</h2>
         <p class="muted small" style="line-height:1.6;margin:0">Spotify only lets apps read the songs of playlists <b>you</b> made or collaborate on. Playlists by other people that you follow are saved as a name and link only.
@@ -254,6 +257,9 @@ details.more[open] summary::before{content:"▾ ";}
           <button class="btn" onclick="openSetup()">Setup again</button></div>
         </div>
         <div class="card"><h2>Accounts</h2><div id="accounts"></div></div>
+        <div class="card"><h2>Move from another SpotP folder</h2>
+          <p class="muted small" style="margin-top:0">New version in a new folder? Bring over your sign-ins, playlists and backups, so you don't set up again.</p>
+          <button class="btn cyan" onclick="importBox()">Import from old folder</button></div>
         <div class="card"><h2>SpotP</h2>
           <p class="muted small" id="about"></p>
           <div class="row"><button class="btn cyan" onclick="api('shortcut').then(d=>{if(d.ok)toast('SpotP icon added to your desktop.')})">Create desktop shortcut</button>
@@ -423,7 +429,9 @@ async function editSoundtrack(key, detail){
     <div id="o-res"></div>
     <details class="more" ${(p.song_lines||[]).length?"open":""}><summary>Songs not on an album? Paste the tracklist</summary>
       <textarea id="o-songs" placeholder="One per line, Song, Artist  or  Artist - Song:&#10;Lonely Boy, The Black Keys&#10;Ladytron - Ghosts">${esc((p.song_lines||[]).join("\n"))}</textarea>
-      <div class="hint">Licensed songs (the bands you hear while playing) often aren't on a soundtrack album. Copy the list from Wikipedia or a fan site.</div>
+      <div class="row" style="margin-top:8px"><button type="button" class="btn cyan small" id="o-mb">Find the tracklist online</button><span class="hint" style="margin:0">Looks up the game's song list on MusicBrainz, a free music database.</span></div>
+      <div id="o-mb-res"></div>
+      <div class="hint">Not found there? Copy the list from Wikipedia or a fan site and paste it above.</div>
     </details>
     <label for="o-name"><span class="stepno">3</span>Playlist name</label><input type="text" id="o-name" maxlength="90" value="${esc(p.name)}" placeholder="Filled in when you pick a soundtrack">
     <details class="more"><summary>More options</summary>
@@ -466,6 +474,28 @@ async function editSoundtrack(key, detail){
     if (!d.albums.length) drawRes(`Nothing found on ${where({service: svc})}. Try a shorter name, or paste the tracklist below.`); else drawRes();
   };
   $("#o-find").onclick = find;
+  $("#o-mb").onclick = async () => {
+    const q = $("#o-q").value.trim(), out = $("#o-mb-res");
+    if (!q){ out.innerHTML = `<div class="hint">Type the game or movie name in step 2 first.</div>`; $("#o-q").focus(); return; }
+    $("#o-mb").disabled = true; out.innerHTML = `<div class="hint">Looking it up...</div>`;
+    const d = await api("mb_find", {query: q});
+    $("#o-mb").disabled = false;
+    if (!d.ok){ out.innerHTML = ""; return; }
+    if (!d.releases.length){ out.innerHTML = `<div class="hint">MusicBrainz doesn't have that one. Try a shorter name, or paste the list yourself.</div>`; return; }
+    out.innerHTML = `<div class="hint">Pick the right one; its songs are added to the list.</div><div class="albums">` + d.releases.map(r => `
+      <div class="album" data-id="${esc(r.id)}"><div class="t"><b>${esc(r.name)}</b><span class="small muted">${esc(r.artist||"")}${r.year?" · "+esc(r.year):""} · ${plural(r.tracks,"song","songs")}</span></div>
+      <button type="button" class="btn small">Use this</button></div>`).join("") + `</div>`;
+    out.querySelectorAll(".album button").forEach(b => b.onclick = async () => {
+      b.disabled = true; b.textContent = "Adding...";
+      const t = await api("mb_tracklist", {id: b.closest(".album").dataset.id});
+      if (!t.ok){ b.disabled = false; b.textContent = "Use this"; return; }
+      const box = $("#o-songs"), have = new Set(box.value.split("\n").map(x => x.trim().toLowerCase()));
+      const add = t.lines.filter(x => !have.has(x.toLowerCase()));
+      box.value = (box.value.trim() ? box.value.trim() + "\n" : "") + add.join("\n");
+      if (!$("#o-name").value.trim()) $("#o-name").value = t.name.slice(0, 90);
+      out.innerHTML = `<div class="ok-box">Added ${plural(add.length,"song","songs")} from <b>${esc(t.name)}</b>. Check the list, then click <b>Make it</b>.</div>`;
+    });
+  };
   $("#o-q").onkeydown = e => { if (e.key === "Enter") find(); };
   const save = async (make) => {
     const d = await api("save_soundtrack", {key: key||"", name: $("#o-name").value, service: svc, albums: [...picked.values()],
@@ -548,7 +578,7 @@ async function ytSave(){
 /* ---------------- settings */
 const DAYS = [["MON","Monday"],["TUE","Tuesday"],["WED","Wednesday"],["THU","Thursday"],["FRI","Friday"],["SAT","Saturday"],["SUN","Sunday"]];
 function drawSettings(){
-  $("#about").textContent = `Version ${S.version}. SpotP talks only to Spotify and YouTube Music. All code is readable in the SpotP folder.`;
+  $("#about").textContent = `Version ${S.version}. SpotP talks only to Spotify, YouTube Music and, when you look up a tracklist, MusicBrainz. All code is readable in the SpotP folder.`;
   if (!S.windows){ $("#sched").innerHTML = `<p class="muted small">Automatic updates are set up by SpotP on Windows. On Linux, see README.md (cron).</p>`; }
   else $("#sched").innerHTML = ["refresh","backup"].map(k => `
     <div style="margin-bottom:14px"><label class="switch" style="margin:0"><input type="checkbox" id="sch-${k}" ${S.schedule[k]?"checked":""} onchange="sched('${k}',this.checked)"><span></span>
@@ -572,6 +602,7 @@ function openSetup(){
   const redirect = "http://127.0.0.1:8888/callback";
   modal(`<h2>Welcome to SpotP</h2>
   <p class="muted" style="margin-top:0">A one-time setup so SpotP can make playlists in your Spotify account. About 5 minutes.</p>
+  ${S.spotify?"":`<div class="ok-box">Used SpotP before? <button class="btn cyan copy" onclick="importBox()">Import from old folder</button> and skip the setup.</div>`}
   <ol class="steps">
     <li class="${S.client_id?"done":""}"><b>You need Spotify Premium.</b> Spotify only lets Premium accounts use personal apps like SpotP.
       <button class="btn ghost copy" onclick="api('open',{what:'spotify_premium'})">About Premium</button></li>
@@ -590,6 +621,49 @@ function openSetup(){
   <div class="foot"><button class="btn ${S.spotify?"primary":"ghost"}" onclick="closeModal()">${S.spotify?"Start using SpotP":"Later"}</button></div>`, "setup");
 }
 async function saveCid(){ const d = await api("save_client_id",{client_id: $("#cid").value}); if (d.ok){ toast("Client ID saved."); await refresh(); openSetup(); } }
+
+/* ---------------- restore */
+async function restoreBox(){
+  const d = await api("backups_list"); if (!d.ok) return;
+  if (!d.backups.length){ modal(`<h2>Restore to Spotify</h2><p class="muted">There's no backup on this PC yet. Click <b>Back up now</b> first, or import your old SpotP folder in Settings.</p><div class="foot"><button class="btn primary" onclick="closeModal()">OK</button></div>`); return; }
+  modal(`<h2>Restore to Spotify</h2>
+    <label for="r-pick">Backup</label>
+    <select id="r-pick">${d.backups.map(b=>`<option value="${esc(b.file)}">${esc(nice(b.made))} · ${plural(b.playlists,"playlist","playlists")} · ${b.songs} songs</option>`).join("")}</select>
+    <div id="r-list" style="margin-top:12px"></div>
+    <div class="hint">Restored playlists are private. If you still have one with the same name, the copy is called "Name (restored)".</div>
+    <div class="foot"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary" id="r-go">Restore</button></div>`);
+  const load = async () => {
+    const b = await api("backup_detail", {folder: $("#r-pick").value}); if (!b.ok) return;
+    $("#r-list").innerHTML = `<table><tr><th style="width:36px"><input type="checkbox" class="check" id="r-all" onclick="document.querySelectorAll('.r-pick').forEach(c=>c.checked=this.checked)"></th><th>Playlist</th><th style="text-align:right">Songs</th></tr>
+      ${b.playlists.filter(p=>p.songs).map(p=>`<tr><td><input type="checkbox" class="check r-pick" value="${esc(p.id)}"></td><td>${esc(p.liked?"Liked Songs (as a playlist)":p.name)}</td><td class="num">${p.songs}</td></tr>`).join("")}</table>`;
+  };
+  $("#r-pick").onchange = load; await load();
+  $("#r-go").onclick = () => {
+    const ids = [...document.querySelectorAll(".r-pick:checked")].map(c=>c.value);
+    if (!ids.length){ toast("Tick at least one playlist to restore."); return; }
+    const folder = $("#r-pick").value; closeModal(); run("restore", {folder, ids});
+  };
+}
+
+/* ---------------- import from another folder */
+async function importBox(){
+  modal(`<h2>Import from old folder</h2><p class="muted" style="margin-top:0">SpotP copies your sign-ins, playlists, playlist links and backups from your old SpotP folder. The old folder isn't changed.</p>
+    <div id="i-list"><div class="hint">Looking for SpotP folders on this PC...</div></div>
+    <div class="foot"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="i-browse">Browse...</button></div>`);
+  const doImport = (path) => confirmBox("Import from this folder?", path, async () => {
+    const d = await api("import_from", {path}); if (!d.ok) return;
+    const c = d.copied, n = c.sign_ins + c.playlists + c.backups + c.other;
+    toast(n ? `Imported: ${c.sign_ins?"sign-ins, ":""}${plural(c.playlists,"playlist","playlists")}, ${plural(c.backups,"backup","backups")}.` : "Nothing new to import: this folder already has the newest copies.");
+    refresh();
+  });
+  $("#i-browse").onclick = async () => { const d = await api("import_browse"); if (d.ok && d.path) doImport(d.path); };
+  const d = await api("import_find"); if (!d.ok) return;
+  $("#i-list").innerHTML = d.folders.length ? `<div class="albums">` + d.folders.map(f => `
+    <div class="album" data-p="${esc(f.path)}"><div class="t"><b>${esc(f.path)}</b><span class="small muted">${[f.signed_in?"Spotify sign-in":"", f.youtube?"YouTube Music":"", plural(f.playlists,"playlist","playlists")].filter(Boolean).join(" · ")}</span></div>
+    <button type="button" class="btn primary small">Import</button></div>`).join("") + `</div>`
+    : `<div class="hint">No other SpotP folders found. Click <b>Browse...</b> to pick it yourself.</div>`;
+  document.querySelectorAll("#i-list .album button").forEach(b => b.onclick = () => doImport(b.closest(".album").dataset.p));
+}
 
 /* ---------------- modal helpers */
 function modal(html, cls=""){ const m=$("#modal"); m.className="modal show "+cls; $("#modal-box").innerHTML=html; }
@@ -655,6 +729,7 @@ function result(j){
   }
   if (j.kind==="build_all") return `<table>${Object.entries(r.playlists||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.ok?`<span class="yes">✓</span>${v.tracks} songs`:`<span class="no">✕</span>${esc(v.message)}`}</td></tr>`).join("")}</table>`;
   if (j.kind==="backup") return `<div class="ok-box">Backup saved. <button class="btn copy" onclick="api('open',{what:'backups'})">Open backups folder</button> <button class="btn cyan copy" onclick="show('youtube')">Copy to YouTube Music</button></div>`;
+  if (j.kind==="restore") return `<table>${(r.restored||[]).map(p=>`<tr><td>${esc(p.name)}</td><td>${p.url?`<span class="yes">✓</span>${p.songs} songs <button class="btn cyan copy" data-u="${esc(p.url)}" onclick="openU(this)">Open</button>`:`<span class="muted small">no songs</span>`}</td></tr>`).join("")}</table>`;
   if (j.kind==="check") return `<table>${(r.checks||[]).map(c=>`<tr><td>${c.ok?'<span class="yes">✓</span>':'<span class="no">✕</span>'}${esc(c.label)}</td><td class="muted">${esc(c.detail)}</td></tr>`).join("")}</table>`;
   if (j.kind==="ytm"){
     const rows = Object.entries(r.report||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">${v.found}</td><td class="num">${v.not_found}</td><td class="num">${v.duplicates||0}</td>

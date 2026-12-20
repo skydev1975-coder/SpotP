@@ -137,3 +137,9 @@ with no commands to type and nothing technical to copy.
 - Album search: Spotify `/search?type=album` (limit 10, one retry with " soundtrack" if under 3 results); YouTube Music `search(filter="albums")`. Album songs reuse the album cache (`artist_cache.json`).
 - Idea: MusicBrainz tracklist lookup for licensed game songs (free API, 1 request/second). Not built yet; pasting the tracklist covers it for now.
 - Spotify pace: MIN_GAP 1.0 s, GENTLE_GAP 2.0 s, MAX_GAP 6.0 s (Dec 10: a 20-hour pause after a big refresh).
+
+## v1.5.0 notes (Dec 20, 2026)
+- Restore: `SpotP_Backup.restore_backup(folder, ids)` makes new private playlists only (POST /me/playlists, POST items in 100s); never PUT/DELETE. Spotify only: YouTube Music already has "Copy to YouTube Music". Liked Songs come back as a playlist (adding to Liked Songs needs another permission).
+- Import: `App.import_from(path)` copies IMPORT_FILES, playlists\*.json, covers\*, backups\<date>\. Newer file wins; playlist_state.json is merged (this folder's links win). `import_find` looks in the parent folder, Documents\GitHub, Documents\GitHub_Projects, Downloads, Desktop and versions\ (3 levels deep).
+- MusicBrainz: `/ws/2/release/?query=(name) AND secondarytype:soundtrack`, falls back to no type filter; tracklist from `/ws/2/release/{id}?inc=recordings+artist-credits`. User-Agent names SpotP; 1.1 s between calls. Lines are written "Artist - Song" (an artist with a comma would break "Song, Artist").
+- Not tested against the real MusicBrainz from the build machine (blocked there); tested with their JSON format.

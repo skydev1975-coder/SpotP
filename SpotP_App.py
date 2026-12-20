@@ -36,7 +36,7 @@ import SpotP_Backup
 import SpotP_Check
 import SpotP_YTM
 
-APP_VERSION = "1.4.1"
+APP_VERSION = "1.5.0"
 HERE = SpotP.HERE
 UI_DIR = os.path.join(HERE, "ui")
 INSTANCE_FILE = os.path.join(HERE, "app_instance.json")     # lets a second start just reopen the window
@@ -439,6 +439,143 @@ class App:
             return {"folder": folder}
         return self.start_job("backup", "Back up all playlists", run)
 
+    # ---------- restore and tracklists
+    def backups_list(self):
+        return {"ok": True, "backups": SpotP_Backup.list_backups()}
+
+    def backup_detail(self, folder):
+        data = SpotP_Backup.load_backup(folder)
+        return {"ok": True, "made": data.get("made"), "account": (data.get("account") or {}).get("name"),
+                "playlists": [{"id": str(p.get("id")), "name": p.get("name", ""), "songs": len(p.get("tracks") or []),
+                               "liked": bool(p.get("liked_songs"))} for p in data.get("playlists") or []]}
+
+    def restore(self, folder, ids):
+        ids = [str(i) for i in (ids or [])]
+        if not ids:
+            return {"ok": False, "error": {"message": "Tick at least one playlist to restore.", "tip": ""}}
+
+        def run(job):
+            rep = SpotP_Backup.restore_backup(folder, ids, allow_login=False, progress=job.progress,
+                                              stop=lambda: job.cancel)
+            return {"restored": rep}
+        return self.start_job("restore", "Restore to Spotify", run, can_cancel=True)
+
+    def mb_find(self, query):
+        if len(" ".join(str(query or "").split())) < 2:
+            return {"ok": False, "error": {"message": "Type the name of a game or movie first.", "tip": ""}}
+        return {"ok": True, "releases": SpotP.mb_find(query)}
+
+    def mb_tracklist(self, rid):
+        return dict(SpotP.mb_tracklist(rid), ok=True)
+
+    # ---------- import sign-ins and playlists from another SpotP folder
+    IMPORT_FILES = ("SpotP_settings.json", ".spotify_token.json", "ytm_browser.json", "playlist_state.json",
+                    "ytm_state.json", "artist_cache.json", "ytm_cache.json", "spotify_pause.json")
+
+    @staticmethod
+    def _spotp_folder(path):
+        """True for a SpotP folder that has something to import."""
+        if not os.path.isfile(os.path.join(path, "SpotP.py")):
+            return False
+        if any(os.path.isfile(os.path.join(path, f)) for f in App.IMPORT_FILES[:3]):
+            return True
+        return any(not x.endswith("_template.json") for x in glob.glob(os.path.join(path, "playlists", "*.json")))
+
+    def import_find(self):
+        """Other SpotP folders on this PC with sign-ins or playlists: GitHub folders, Downloads, Desktop, versions."""
+        home = os.path.expanduser("~")
+        roots = [os.path.dirname(HERE), os.path.join(home, "Documents", "GitHub"),
+                 os.path.join(home, "Documents", "GitHub_Projects"), os.path.join(home, "Downloads"),
+                 os.path.join(home, "Desktop"), os.path.join(HERE, "versions")]
+        here = os.path.normcase(os.path.abspath(HERE))
+        found, seen = [], set()
+        for root in roots:
+            if not os.path.isdir(root):
+                continue
+            for d in [root] + glob.glob(os.path.join(root, "*")) + glob.glob(os.path.join(root, "*", "*")) \
+                    + glob.glob(os.path.join(root, "*", "*", "*")):
+                d = os.path.abspath(d)
+                key = os.path.normcase(d)
+                if key in seen or key == here or not os.path.isdir(d):
+                    continue
+                seen.add(key)
+                try:
+                    ok = self._spotp_folder(d)
+                except OSError:
+                    ok = False
+                if ok:
+                    found.append({"path": d, "when": os.path.getmtime(os.path.join(d, "SpotP.py")),
+                                  "signed_in": os.path.isfile(os.path.join(d, ".spotify_token.json")),
+                                  "youtube": os.path.isfile(os.path.join(d, "ytm_browser.json")),
+                                  "playlists": len([x for x in glob.glob(os.path.join(d, "playlists", "*.json"))
+                                                    if not x.endswith("_template.json")])})
+                if len(found) >= 12:
+                    break
+        found.sort(key=lambda x: -x["when"])
+        return {"ok": True, "folders": found}
+
+    def import_browse(self):
+        """Windows' own folder picker."""
+        try:
+            import tkinter
+            from tkinter import filedialog
+            root = tkinter.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            path = filedialog.askdirectory(title="Pick your old SpotP folder", mustexist=True, parent=root)
+            root.destroy()
+        except Exception:
+            return {"ok": False, "error": {"message": "The folder picker didn't open.",
+                                           "tip": "Pick a folder from the list instead."}}
+        return {"ok": True, "path": os.path.abspath(path) if path else ""}
+
+    def import_from(self, path):
+        """Copies sign-ins, playlists, links and backups from another SpotP folder. Newer files win;
+        nothing in the other folder is changed."""
+        src = os.path.abspath(str(path or ""))
+        if not os.path.isdir(src) or not os.path.isfile(os.path.join(src, "SpotP.py")):
+            return {"ok": False, "error": {"message": "That isn't a SpotP folder.",
+                                           "tip": "Pick the folder that has SpotP.py in it."}}
+        if os.path.normcase(src) == os.path.normcase(os.path.abspath(HERE)):
+            return {"ok": False, "error": {"message": "That's the folder SpotP is running from.",
+                                           "tip": "Pick your old SpotP folder."}}
+        copied = {"sign_ins": 0, "playlists": 0, "backups": 0, "other": 0}
+
+        def newer(a, b):
+            return os.path.isfile(a) and (not os.path.exists(b) or os.path.getmtime(a) > os.path.getmtime(b))
+
+        for f in self.IMPORT_FILES:
+            a, b = os.path.join(src, f), os.path.join(HERE, f)
+            if f == "playlist_state.json" and os.path.isfile(a) and os.path.isfile(b):
+                mine, theirs = read_json(b, {}) or {}, read_json(a, {}) or {}
+                if isinstance(mine, dict) and isinstance(theirs, dict):   # keep links from both folders
+                    merged = dict(theirs, **mine)
+                    if merged != mine:
+                        SpotP.write_json(b, merged)
+                        copied["other"] += 1
+                    continue
+            if newer(a, b):
+                shutil.copy2(a, b)
+                copied["sign_ins" if f in self.IMPORT_FILES[:3] else "other"] += 1
+        for sub, kind in (("playlists", "playlists"), ("covers", "other")):
+            for a in glob.glob(os.path.join(src, sub, "*")):
+                name = os.path.basename(a)
+                b = os.path.join(HERE, sub, name)
+                if name == "_template.json" or not os.path.isfile(a) or not newer(a, b):
+                    continue
+                os.makedirs(os.path.dirname(b), exist_ok=True)
+                shutil.copy2(a, b)
+                copied[kind] += 1
+        for a in glob.glob(os.path.join(src, "backups", "*")):
+            b = os.path.join(HERE, "backups", os.path.basename(a))
+            if os.path.isdir(a) and not os.path.exists(b):
+                shutil.copytree(a, b)
+                copied["backups"] += 1
+            elif os.path.isfile(a) and newer(a, b):
+                os.makedirs(os.path.dirname(b), exist_ok=True)
+                shutil.copy2(a, b)
+        return {"ok": True, "copied": copied}
+
     def ytm_setup(self, text):
         text = str(text or "")
         if len(text) < 200 or "cookie" not in text.lower():
@@ -642,6 +779,14 @@ API_METHODS = {
     "save_playlist": lambda a: APP.save_playlist(a),
     "find_albums": lambda a: APP.find_albums(a.get("query"), a.get("service", "spotify")),
     "save_soundtrack": lambda a: APP.save_soundtrack(a),
+    "backups_list": lambda a: APP.backups_list(),
+    "backup_detail": lambda a: APP.backup_detail(a.get("folder")),
+    "restore": lambda a: APP.restore(a.get("folder"), a.get("ids")),
+    "mb_find": lambda a: APP.mb_find(a.get("query")),
+    "mb_tracklist": lambda a: APP.mb_tracklist(a.get("id")),
+    "import_find": lambda a: APP.import_find(),
+    "import_browse": lambda a: APP.import_browse(),
+    "import_from": lambda a: APP.import_from(a.get("path")),
     "delete_playlist": lambda a: APP.delete_playlist(a.get("key")),
     "playlist_detail": lambda a: APP.playlist_detail(a.get("key")),
     "backup": lambda a: APP.backup(),
