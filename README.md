@@ -195,3 +195,5 @@ MIT · Made by skyDev · [Anti Ripple](https://antiripple.github.io/apps/spotp.h
 SpotP uses Spotify's and YouTube's own accounts and sign-ins for your personal playlists. Please respect their terms: don't use it to fake plays, and don't sell playlist placement. Spotify doesn't pay playlist owners, and its rules forbid charging artists for a spot.
 
 SpotP is not affiliated with Spotify, YouTube or Google.
+
+**[Get more apps on App Hub](https://antiripple.github.io/hub/)**
