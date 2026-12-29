@@ -35,11 +35,13 @@ import SpotP
 import SpotP_Backup
 import SpotP_Check
 import SpotP_YTM
+import SpotP_Profile
 
-APP_VERSION = "1.5.0"
-HERE = SpotP.HERE
+APP_VERSION = "1.6.0"
+HERE = SpotP.HERE                                            # the app's own files (window, icon)
+FROZEN, START_DIR = SpotP_Profile.FROZEN, SpotP_Profile.START_DIR
 UI_DIR = os.path.join(HERE, "ui")
-INSTANCE_FILE = os.path.join(HERE, "app_instance.json")     # lets a second start just reopen the window
+INSTANCE_FILE = os.path.join(SpotP.DATA, "app_instance.json")     # lets a second start just reopen the window
 ICON_PNG = os.path.join(UI_DIR, "icon.png")
 IS_WINDOWS = os.name == "nt"
 NO_WINDOW = 0x08000000 if IS_WINDOWS else 0                 # CREATE_NO_WINDOW for helper programs
@@ -207,7 +209,7 @@ class App:
                       "songs": sum(x["songs"] for x in pls), "followed": len(latest.get("followed") or []),
                       "account": (latest.get("account") or {}).get("name")}
         return {
-            "version": APP_VERSION,
+            "version": APP_VERSION, "data_dir": SpotP.DATA,
             "client_id": bool(cid) and not cid.startswith("PASTE") and (os.path.isfile(SpotP.SETTINGS_FILE)
                                                                        or os.path.isfile(example)),
             "spotify": bool(tok.get("refresh_token")) and not need,
@@ -484,10 +486,10 @@ class App:
     def import_find(self):
         """Other SpotP folders on this PC with sign-ins or playlists: GitHub folders, Downloads, Desktop, versions."""
         home = os.path.expanduser("~")
-        roots = [os.path.dirname(HERE), os.path.join(home, "Documents", "GitHub"),
+        roots = [os.path.dirname(START_DIR), os.path.join(home, "Documents", "GitHub"),
                  os.path.join(home, "Documents", "GitHub_Projects"), os.path.join(home, "Downloads"),
-                 os.path.join(home, "Desktop"), os.path.join(HERE, "versions")]
-        here = os.path.normcase(os.path.abspath(HERE))
+                 os.path.join(home, "Desktop"), os.path.join(START_DIR, "versions")]
+        here = os.path.normcase(os.path.abspath(SpotP.DATA))
         found, seen = [], set()
         for root in roots:
             if not os.path.isdir(root):
@@ -517,13 +519,7 @@ class App:
     def import_browse(self):
         """Windows' own folder picker."""
         try:
-            import tkinter
-            from tkinter import filedialog
-            root = tkinter.Tk()
-            root.withdraw()
-            root.attributes("-topmost", True)
-            path = filedialog.askdirectory(title="Pick your old SpotP folder", mustexist=True, parent=root)
-            root.destroy()
+            path = _file_dialog("folder", "Pick your old SpotP folder")
         except Exception:
             return {"ok": False, "error": {"message": "The folder picker didn't open.",
                                            "tip": "Pick a folder from the list instead."}}
@@ -536,8 +532,8 @@ class App:
         if not os.path.isdir(src) or not os.path.isfile(os.path.join(src, "SpotP.py")):
             return {"ok": False, "error": {"message": "That isn't a SpotP folder.",
                                            "tip": "Pick the folder that has SpotP.py in it."}}
-        if os.path.normcase(src) == os.path.normcase(os.path.abspath(HERE)):
-            return {"ok": False, "error": {"message": "That's the folder SpotP is running from.",
+        if os.path.normcase(src) == os.path.normcase(os.path.abspath(SpotP.DATA)):
+            return {"ok": False, "error": {"message": "That's SpotP's own profile folder.",
                                            "tip": "Pick your old SpotP folder."}}
         copied = {"sign_ins": 0, "playlists": 0, "backups": 0, "other": 0}
 
@@ -545,7 +541,7 @@ class App:
             return os.path.isfile(a) and (not os.path.exists(b) or os.path.getmtime(a) > os.path.getmtime(b))
 
         for f in self.IMPORT_FILES:
-            a, b = os.path.join(src, f), os.path.join(HERE, f)
+            a, b = os.path.join(src, f), os.path.join(SpotP.DATA, f)
             if f == "playlist_state.json" and os.path.isfile(a) and os.path.isfile(b):
                 mine, theirs = read_json(b, {}) or {}, read_json(a, {}) or {}
                 if isinstance(mine, dict) and isinstance(theirs, dict):   # keep links from both folders
@@ -560,14 +556,14 @@ class App:
         for sub, kind in (("playlists", "playlists"), ("covers", "other")):
             for a in glob.glob(os.path.join(src, sub, "*")):
                 name = os.path.basename(a)
-                b = os.path.join(HERE, sub, name)
+                b = os.path.join(SpotP.DATA, sub, name)
                 if name == "_template.json" or not os.path.isfile(a) or not newer(a, b):
                     continue
                 os.makedirs(os.path.dirname(b), exist_ok=True)
                 shutil.copy2(a, b)
                 copied[kind] += 1
         for a in glob.glob(os.path.join(src, "backups", "*")):
-            b = os.path.join(HERE, "backups", os.path.basename(a))
+            b = os.path.join(SpotP.DATA, "backups", os.path.basename(a))
             if os.path.isdir(a) and not os.path.exists(b):
                 shutil.copytree(a, b)
                 copied["backups"] += 1
@@ -575,6 +571,30 @@ class App:
                 os.makedirs(os.path.dirname(b), exist_ok=True)
                 shutil.copy2(a, b)
         return {"ok": True, "copied": copied}
+
+    def profile_info(self):
+        return {"ok": True, "folder": SpotP.DATA}
+
+    def profile_export(self):
+        """Save window opens in Documents\\sky_Apps; the whole profile goes into one .zip."""
+        path = _file_dialog("save", "Save your SpotP profile", "SpotP_profile.zip")
+        if not path:
+            return {"ok": True, "cancelled": True}
+        try:
+            n = SpotP_Profile.export_zip(path)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": {"message": f"Export failed: {e}", "tip": ""}}
+        return {"ok": True, "files": n, "path": path}
+
+    def profile_import(self):
+        path = _file_dialog("open", "Load a SpotP profile")
+        if not path:
+            return {"ok": True, "cancelled": True}
+        try:
+            n = SpotP_Profile.import_zip(path)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": {"message": f"Import failed: {e}", "tip": ""}}
+        return {"ok": True, "files": n}
 
     def ytm_setup(self, text):
         text = str(text or "")
@@ -628,7 +648,7 @@ class App:
             "anti_ripple": "https://antiripple.github.io",
             "github": "https://github.com/skydev1975-coder",
         }
-        folders = {"backups": SpotP_Backup.BACKUP_DIR, "folder": HERE, "covers": os.path.join(HERE, "covers")}
+        folders = {"backups": SpotP_Backup.BACKUP_DIR, "folder": SpotP.DATA, "covers": os.path.join(SpotP.DATA, "covers")}
         files = {"not_found": os.path.join(os.path.dirname(SpotP_YTM.LATEST), "YTM_not_found.txt")}
         what = str(what or "")
         if what in targets:
@@ -648,11 +668,11 @@ class App:
         if not IS_WINDOWS:
             return {"ok": False, "error": {"message": "Weekly updates are set up by SpotP on Windows only for now.",
                                            "tip": "On Linux add a cron line; see README.md."}}
-        name, bat = {"refresh": ("SpotP Refresh", "SpotP.bat"), "backup": ("SpotP Backup", "SpotP_Backup.bat")}[kind]
+        name = {"refresh": "SpotP Refresh", "backup": "SpotP Backup"}[kind]
         if on:
             if day not in ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN") or not re.fullmatch(r"\d\d:\d\d", time_):
                 return {"ok": False, "error": {"message": "Pick a day and a time.", "tip": ""}}
-            cmd = ["schtasks", "/Create", "/F", "/TN", name, "/TR", f'"{os.path.join(HERE, bat)}" auto',
+            cmd = ["schtasks", "/Create", "/F", "/TN", name, "/TR", launch_command("--auto", kind),
                    "/SC", "WEEKLY", "/D", day, "/ST", time_]
         else:
             cmd = ["schtasks", "/Delete", "/F", "/TN", name]
@@ -669,9 +689,9 @@ class App:
         q = lambda v: "'" + str(v).replace("'", "''") + "'"          # PowerShell single-quoted text
         ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut("
               "[Environment]::GetFolderPath('Desktop')+'\\SpotP.lnk');"
-              f"$s.TargetPath={q(os.path.join(HERE, 'Start_SpotP.bat'))};"
-              f"$s.WorkingDirectory={q(HERE)};"
-              f"$s.IconLocation={q(os.path.join(HERE, 'SpotP.ico'))};"
+              f"$s.TargetPath={q(sys.executable if FROZEN else os.path.join(HERE, 'Start_SpotP.bat'))};"
+              f"$s.WorkingDirectory={q(START_DIR)};"
+              f"$s.IconLocation={q(sys.executable if FROZEN else os.path.join(HERE, 'SpotP.ico'))};"
               "$s.WindowStyle=7;$s.Description='SpotP - Spotify Playlist Maker';$s.Save()")
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
                            capture_output=True, text=True, creationflags=NO_WINDOW)
@@ -772,6 +792,9 @@ API_METHODS = {
     "state": lambda a: APP.state(),
     "job": lambda a: {"job": APP.job.state() if APP.job else None},
     "save_client_id": lambda a: APP.save_client_id(a.get("client_id")),
+    "profile_info": lambda a: APP.profile_info(),
+    "profile_export": lambda a: APP.profile_export(),
+    "profile_import": lambda a: APP.profile_import(),
     "spotify_login": lambda a: APP.spotify_login(),
     "spotify_signout": lambda a: APP.spotify_signout(),
     "build": lambda a: APP.build(a.get("key"), a.get("dry")),
@@ -871,6 +894,70 @@ def app_url():
 
 
 # ----------------------------------------------------------------- window ---
+def _work_area():
+    """(left, top, width, height) of the main screen without the taskbar."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+            from ctypes import wintypes
+            r = wintypes.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0):   # SPI_GETWORKAREA
+                return r.left, r.top, r.right - r.left, r.bottom - r.top
+        except Exception:
+            pass
+    try:
+        import tkinter
+        t = tkinter.Tk()
+        t.withdraw()
+        size = (0, 0, t.winfo_screenwidth(), t.winfo_screenheight())
+        t.destroy()
+        return size
+    except Exception:
+        return 0, 0, 1920, 1080
+
+
+def _centered(w, h):
+    """Window size (made to fit) and the top-left corner that puts it in the center of the screen."""
+    left, top, sw, sh = _work_area()
+    w, h = min(w, sw), min(h, sh)
+    return w, h, left + (sw - w) // 2, top + (sh - h) // 2
+
+
+def _file_dialog(kind, title, name=""):
+    """Windows' own Save / Open / folder window, in the center of the screen, opening in Documents\\sky_Apps."""
+    import tkinter
+    from tkinter import filedialog
+    start = SpotP_Profile.sky_apps_dir()
+    root = tkinter.Tk()
+    root.attributes("-alpha", 0.0)                       # invisible owner in the center, so the window opens there
+    root.attributes("-topmost", True)
+    _w, _h, x, y = _centered(1, 1)
+    root.geometry(f"1x1+{x}+{y}")
+    root.update()
+    try:
+        if kind == "save":
+            path = filedialog.asksaveasfilename(parent=root, title=title, initialdir=start, initialfile=name,
+                                                defaultextension=".zip", filetypes=[("SpotP profile", "*.zip")])
+        elif kind == "open":
+            path = filedialog.askopenfilename(parent=root, title=title, initialdir=start,
+                                              filetypes=[("SpotP profile", "*.zip")])
+        else:
+            path = filedialog.askdirectory(parent=root, title=title, mustexist=True)
+    finally:
+        root.destroy()
+    return os.path.abspath(path) if path else ""
+
+
+def launch_command(*args):
+    """How Task Scheduler starts SpotP: the .exe itself, or pythonw with SpotP_App.py."""
+    if FROZEN:
+        exe = [sys.executable]
+    else:
+        pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        exe = [pyw if os.path.isfile(pyw) else sys.executable, os.path.join(HERE, "SpotP_App.py")]
+    return subprocess.list2cmdline(exe + list(args))
+
+
 def _find_browser():
     names = ["msedge", "chrome", "google-chrome", "chromium", "chromium-browser", "brave"]
     if IS_WINDOWS:
@@ -895,8 +982,10 @@ def open_window(url=None):
     if browser:
         profile = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache"), "SpotP", "window")
         os.makedirs(profile, exist_ok=True)
+        w, h, x, y = _centered(1180, 800)
         try:
-            subprocess.Popen([browser, f"--app={url}", "--window-size=1180,800", f"--user-data-dir={profile}",
+            subprocess.Popen([browser, f"--app={url}", f"--window-size={w},{h}", f"--window-position={x},{y}",
+                              f"--user-data-dir={profile}",
                               "--no-first-run", "--no-default-browser-check", "--disable-extensions"],
                              creationflags=NO_WINDOW)
             return
@@ -905,10 +994,10 @@ def open_window(url=None):
     webbrowser.open(url)                                # last resort: a normal browser tab
 
 
-LOG_FILE = os.path.join(HERE, "SpotP_App.log")
+LOG_FILE = os.path.join(SpotP.DATA, "SpotP_App.log")
 
 
-JOBS_LOG = os.path.join(HERE, "SpotP_jobs.log")
+JOBS_LOG = os.path.join(SpotP.DATA, "SpotP_jobs.log")
 
 
 def save_job_log(job):
@@ -989,7 +1078,67 @@ def already_running():
     return False
 
 
+def run_auto(args):
+    """Task Scheduler: SpotP --auto refresh [playlist...] or --auto backup. No window; output goes
+    to SpotP_log.txt in the profile folder. Works the same from SpotP.exe and from the .py files."""
+    kind, rest = (args[0] if args else "refresh"), args[1:]
+    log = open(os.path.join(SpotP.DATA, "SpotP_log.txt"), "a", encoding="utf-8")
+    sys.stdout = sys.stderr = log
+    print(f"==== {time.strftime('%Y-%m-%d %H:%M:%S')} {kind}")
+    try:
+        if kind == "backup":
+            return SpotP_Backup.main(rest) or 0
+        return SpotP.main(rest) or 0
+    except Exception as e:                              # plain words in the log, never a crash window
+        print(f"Failed: {e}")
+        return 1
+    finally:
+        log.flush()
+
+
+def selftest():
+    """SpotP --selftest: checks that everything SpotP needs is inside (used to test each .exe)."""
+    problems = []
+    for mod in ("requests", "ytmusicapi", "pystray", "PIL", "tkinter", "tkinter.filedialog"):
+        try:
+            __import__(mod)
+        except Exception as e:
+            problems.append(f"{mod}: {e}")
+    for f in (os.path.join(UI_DIR, "index.html"), ICON_PNG, os.path.join(HERE, "SpotP_settings.example.json")):
+        if not os.path.isfile(f):
+            problems.append("missing " + f)
+    try:
+        start_server()                                  # the window's local server answers
+        r = requests.post(f"http://127.0.0.1:{APP.port}/api/state", headers={"X-SpotP-Key": APP.key}, json={}, timeout=5)
+        if r.status_code != 200:
+            problems.append(f"server answered {r.status_code}")
+        tmp = os.path.join(SpotP.DATA, "_selftest.zip")
+        SpotP.write_json(os.path.join(SpotP.DATA, "playlists", "_selftest.json"),
+                         {"playlist_name": "Self test", "searches": ['artist:"Test"']})
+        before = set(os.listdir(SpotP.DATA))
+        SpotP_Profile.export_zip(tmp)                   # profile Export / Import round trip
+        SpotP_Profile.import_zip(tmp)
+        os.remove(tmp)
+        os.remove(os.path.join(SpotP.DATA, "playlists", "_selftest.json"))
+        for d in set(os.listdir(SpotP.DATA)) - before:  # the test's own undo copy
+            if d.startswith(SpotP_Profile.KEEP_PREFIX):
+                shutil.rmtree(os.path.join(SpotP.DATA, d), ignore_errors=True)
+    except Exception as e:
+        problems.append(f"{type(e).__name__}: {e}")
+    text = f"SpotP {APP_VERSION} self test: " + ("OK" if not problems else "FAILED\n  " + "\n  ".join(problems))
+    print(text)
+    if os.environ.get("SPOTP_SELFTEST_LOG"):            # the .exe has no console: GitHub reads this file
+        with open(os.environ["SPOTP_SELFTEST_LOG"], "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+    return 1 if problems else 0
+
+
 def main():
+    args = sys.argv[1:]
+    if "--selftest" in args:
+        return selftest()
+    if "--auto" in args:
+        return run_auto(args[args.index("--auto") + 1:])
     if already_running():
         return 0
     sys.stdout = _JobOutput(sys.stdout)

@@ -1,0 +1,91 @@
+# Builds SpotP.exe (64-bit and 32-bit) from the .py files in this repo when a version tag
+# (v1.6.0, ...) is pushed, tests each .exe, then makes the GitHub release with the .exe files,
+# the .py zip and the SHA-256 of every file. Nothing is built on anyone's PC.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            suffix: ''
+          - arch: x86
+            suffix: '_32bit'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+      - name: Install what SpotP needs, plus PyInstaller
+        run: python -m pip install --disable-pip-version-check -r requirements.txt pyinstaller
+      - name: Build the .exe
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path SpotP_App.py -Pattern 'APP_VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          $name = "SpotP$v${{ matrix.suffix }}"
+          pyinstaller --noconfirm --clean --onefile --windowed --name $name --icon SpotP.ico `
+            --add-data "ui;ui" --add-data "SpotP.ico;." --add-data "SpotP_settings.example.json;." `
+            --add-data "playlists/_template.json;playlists" `
+            --collect-all ytmusicapi --hidden-import pystray._win32 `
+            --hidden-import tkinter --hidden-import tkinter.filedialog SpotP_App.py
+          Get-ChildItem dist
+      - name: Test the .exe (it must run with no Python)
+        shell: pwsh
+        run: |
+          $env:SPOTP_DATA_DIR = Join-Path $env:RUNNER_TEMP 'spotp_profile'
+          $env:SPOTP_NO_WINDOW = '1'
+          $env:SPOTP_SELFTEST_LOG = Join-Path $env:RUNNER_TEMP 'selftest.txt'
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'Python' }) -join ';'
+          $exe = (Get-ChildItem dist\*.exe | Select-Object -First 1).FullName
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest' -Wait -PassThru
+          if (Test-Path $env:SPOTP_SELFTEST_LOG) { Get-Content $env:SPOTP_SELFTEST_LOG }
+          if ($p.ExitCode -ne 0) { throw "self test failed (exit $($p.ExitCode))" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe-${{ matrix.arch }}
+          path: dist/*.exe
+          if-no-files-found: error
+
+  release:
+    needs: exe
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Make the .py zip, the SHA-256 list and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep -oP 'APP_VERSION = "\K[^"]+' SpotP_App.py)
+          ls dist/SpotP$V.exe                                   # the 64-bit .exe must be there
+          git archive --format=zip --prefix=SpotP/ -o "dist/SpotP$V.zip" HEAD
+          cp .github/release_notes.md notes.md
+          {
+            echo
+            echo "### Check your download"
+            echo "| File | SHA-256 | Scan |"
+            echo "|---|---|---|"
+            for f in dist/*; do
+              h=$(sha256sum "$f" | cut -d' ' -f1)
+              echo "| $(basename "$f") | \`$h\` | [VirusTotal](https://www.virustotal.com/gui/file/$h) |"
+            done
+          } >> notes.md
+          TAG="${GITHUB_REF_NAME}"
+          case "$TAG" in v*) ;; *) TAG="v$V" ;; esac
+          gh release create "$TAG" dist/* --title "SpotP $V" --notes-file notes.md --target "$GITHUB_SHA"

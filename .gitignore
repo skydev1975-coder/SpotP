@@ -26,3 +26,6 @@ versions/
 SpotP_jobs.log
 artist_cache.json
 spotify_pause.json
+dist/
+build/
+*.spec

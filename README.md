@@ -2,13 +2,26 @@
 
 **Create, back up and move your Spotify playlists. All with a few clicks.**
 
+## Download
+
+- **[SpotP1.6.0.exe](https://github.com/skydev1975-coder/SpotP/releases/download/v1.6.0/SpotP1.6.0.exe)**: double-click and go. Nothing to install. (Older 32-bit PC? Get [SpotP1.6.0_32bit.exe](https://github.com/skydev1975-coder/SpotP/releases/download/v1.6.0/SpotP1.6.0_32bit.exe).)
+- **[SpotP1.6.0.zip](https://github.com/skydev1975-coder/SpotP/releases/download/v1.6.0/SpotP1.6.0.zip)**: the same app as plain Python files you can read first. Needs Python.
+
+Which one? Take the **.exe** if you just want it to work. Take the **.zip** if you want to see every line of code before you run it.
+
+<!-- VT -->
+
+Apps made with Python and packed into an .exe sometimes get a **false alarm** from antivirus programs: to them, many unknown .exe files look alike. The .exe is built by GitHub from the same code that's in the .zip, and the SHA-256 of every file is in the [release notes](https://github.com/skydev1975-coder/SpotP/releases/latest), so you can check that yours is the real one.
+
 SpotP is a free, open-source Windows app that:
 
 - **creates playlists** from artists you choose, on **Spotify or YouTube Music**, and refreshes them with a new mix whenever you like
 - **backs up** all your playlists and Liked Songs to your PC (JSON and spreadsheet-friendly CSV files)
 - **copies** your playlists to **YouTube Music**, so they also appear in **SimpMusic** and other YouTube Music apps
 
-Everything runs on your own PC. SpotP connects only to Spotify, YouTube Music and, when you click **Find the tracklist online**, MusicBrainz (a free music database; SpotP sends it only the game or movie name). Your sign-ins and backups never leave your computer. All the code is plain, readable Python. There's no hidden .exe, so you (or anyone you trust) can check exactly what it does.
+Everything runs on your own PC. SpotP connects only to Spotify, YouTube Music and, when you click **Find the tracklist online**, MusicBrainz (a free music database; SpotP sends it only the game or movie name). Your sign-ins and backups never leave your computer. All the code is plain, readable Python, so you (or anyone you trust) can check exactly what it does.
+
+Everything SpotP saves (sign-ins, playlists, backups) lives in **Documents\sky_Apps\SpotP**, a normal folder your backups already include. Moving to a new PC? **Settings > Export** makes one .zip, **Import** puts it back.
 
 ---
 
@@ -17,12 +30,11 @@ Everything runs on your own PC. SpotP connects only to Spotify, YouTube Music an
 ### 1. What you need
 - Windows 10 or 11
 - **Spotify Premium.** Spotify only lets Premium accounts use personal apps. (Playlists made on YouTube Music don't need Spotify.)
-- Python 3.10 or newer. If you don't have it, SpotP offers to install it for you.
+- The .zip only: Python 3.10 or newer. If you don't have it, SpotP offers to install it for you.
 
 ### 2. Start SpotP
-1. Download the latest zip from [Releases](https://github.com/skydev1975-coder/SpotP/releases/latest) and unzip it anywhere, e.g. `Documents\SpotP`.
-2. Double-click **`Start_SpotP.bat`**. The first start installs a few free add-ons, which takes about a minute.
-3. The SpotP window opens. Follow the **setup** steps on screen:
+1. **.exe:** double-click it. **.zip:** unzip it anywhere and double-click **`Start_SpotP.bat`** (the first start installs a few free add-ons, about a minute).
+2. The SpotP window opens in the middle of your screen. Follow the **setup** steps:
    - create your free Spotify app (SpotP shows exactly what to type)
    - paste its Client ID
    - click **Sign in with Spotify**, then **Agree**
@@ -50,8 +62,10 @@ Some games use licensed songs that aren't on any soundtrack album. Open **Songs 
 ### Restore playlists from a backup
 Open **Backup > Restore playlists**, pick a backup, tick the playlists and click **Restore**. They're added to Spotify as new, private playlists. If you still have one with the same name, the copy is called "Name (restored)", so nothing you have is changed.
 
-### Moving to a new SpotP folder
-Unzipped a new version somewhere else? Open **Settings > Import from old folder** (or the link in the first-time setup). SpotP finds your old SpotP folders by itself; click **Import**. Your sign-ins, playlists, playlist links and backups come over, and the old folder isn't changed.
+### Your profile: Documents\sky_Apps\SpotP
+SpotP keeps everything it saves in **Documents\sky_Apps\SpotP**, never next to the app, so a new version (or the .exe) finds your sign-ins and playlists right away. The first time v1.6 opens, it copies the files from your old SpotP folder over by itself, once; the old folder isn't changed.
+- **Settings > Export** saves your whole profile as one .zip (it holds your sign-ins, so keep it private). On a new PC, **Import** puts it back; a copy of what was there first is kept in the profile folder.
+- Still have data in another old SpotP folder? **Settings > From an old SpotP folder** finds it and copies it in.
 
 ## Using SpotP
 
@@ -96,7 +110,7 @@ Two good-to-knows:
 ## Privacy and safety
 
 - SpotP's window is a page served by SpotP itself on `127.0.0.1` (this PC only). It is protected by a random key that changes at every start, and other websites can't talk to it.
-- Your sign-ins are stored only in the SpotP folder: `.spotify_token.json` and `ytm_browser.json`. **Never share these files**, or the text you paste during the YouTube Music sign-in. They work like passwords. `.gitignore` keeps them out of GitHub.
+- Your sign-ins are stored only in your profile folder (Documents\sky_Apps\SpotP): `.spotify_token.json` and `ytm_browser.json`. **Never share these files**, or the text you paste during the YouTube Music sign-in. They work like passwords. `.gitignore` keeps them out of GitHub.
 - The buttons on the **Support SpotP** page only open those websites in your browser. SpotP sends them nothing. **Copy** puts the Bitcoin address on your own clipboard.
 - SpotP uses Spotify's official sign-in (no password or secret stored) and the open-source [ytmusicapi](https://github.com/sigma67/ytmusicapi) library for YouTube Music.
 
@@ -128,10 +142,20 @@ Two good-to-knows:
 | `SpotP_Backup.py` | Engine: backs up all playlists |
 | `SpotP_YTM.py` | Engine: copies a backup to YouTube Music |
 | `SpotP_Check.py` | Connection test |
-| `SpotP.bat`, `SpotP_Backup.bat`, `SpotP_YTM.bat` | Command-line launchers (also used by the weekly schedule) |
-| `playlists\*.json` | One file per playlist. `_template.json` shows every setting |
-| `artist_cache.json` | Artists' albums and their songs from earlier refreshes (made by SpotP, safe to delete) |
+| `SpotP_Profile.py` | Where SpotP saves things (Documents\sky_Apps\SpotP), the one-time copy of old files, Export/Import |
+| `SpotP.bat`, `SpotP_Backup.bat`, `SpotP_YTM.bat` | Command-line launchers |
+| `playlists\_template.json` | Shows every playlist setting |
+| `.github\workflows\release.yml` | How GitHub builds and tests the .exe files for each release |
+
+Saved in **Documents\sky_Apps\SpotP** (made by SpotP):
+
+| File | What it is |
+|---|---|
+| `playlists\*.json` | One file per playlist |
+| `backups\` | Your backups |
+| `artist_cache.json` | Artists' albums and their songs from earlier refreshes (safe to delete) |
 | `spotify_pause.json` | When Spotify said SpotP may ask again, and to keep asking slowly for 24 h after a "slow down" |
+| `SpotP_log.txt`, `SpotP_jobs.log` | What the weekly updates and the last jobs did |
 | `tools\make_icon.py` | Redraws the app icon |
 | `NOTES.md`, `CHANGELOG.md` | Plans and version history |
 
@@ -145,6 +169,8 @@ python SpotP_YTM.py --setup         YouTube Music sign-in (paste headers)
 python SpotP_YTM.py --dry-run       check matches;  without --dry-run: copy
 python SpotP_YTM.py --why "Song"    show why a song matched or not
 python SpotP_Check.py               connection test
+python SpotP_App.py --auto refresh  what the weekly update runs (SpotP.exe --auto refresh works too)
+python SpotP_App.py --selftest      checks that everything SpotP needs is there
 ```
 
 ### Use it in your own Python app
@@ -157,7 +183,7 @@ report = SpotP_YTM.import_backup(dry_run=True)
 ```
 Errors are raised as `SpotP.SpotPError` / `SpotP_YTM.YTMError`, with plain-language messages.
 
-### Playlist settings (`playlists\<Name>.json`)
+### Playlist settings (`Documents\sky_Apps\SpotP\playlists\<Name>.json`)
 
 | Setting | What it does |
 |---|---|

@@ -51,12 +51,15 @@ def _safe_console():
 
 _safe_console()
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SETTINGS_FILE = os.path.join(HERE, "SpotP_settings.json")   # your Client ID (shared by all playlists)
-PLAYLIST_DIR = os.path.join(HERE, "playlists")              # one .json per playlist
-TOKEN_FILE = os.path.join(HERE, ".spotify_token.json")      # your sign-in, never share it
-STATE_FILE = os.path.join(HERE, "playlist_state.json")      # remembers which playlists are yours
-CACHE_FILE = os.path.join(HERE, "artist_cache.json")        # artists' album lists, saves Spotify calls
+import SpotP_Profile                                         # everything saved lives in Documents\sky_Apps\SpotP
+
+HERE = SpotP_Profile.APP_DIR                                 # the app's own files (template, example settings)
+DATA = SpotP_Profile.DATA_DIR                                # your files: sign-ins, playlists, backups, logs
+SETTINGS_FILE = os.path.join(DATA, "SpotP_settings.json")   # your Client ID (shared by all playlists)
+PLAYLIST_DIR = os.path.join(DATA, "playlists")              # one .json per playlist
+TOKEN_FILE = os.path.join(DATA, ".spotify_token.json")      # your sign-in, never share it
+STATE_FILE = os.path.join(DATA, "playlist_state.json")      # remembers which playlists are yours
+CACHE_FILE = os.path.join(DATA, "artist_cache.json")        # artists' album lists, saves Spotify calls
 CACHE_DAYS = 30           # album lists older than this are read again (new releases)
 ALBUM_PAGE = 10           # albums per /artists/{id}/albums request
 FIRST_PAGES = 3           # pages read the first time; bigger lists get more random pages later
@@ -65,7 +68,7 @@ MAX_WAIT = 180            # Spotify "slow down" waits up to this many seconds ar
 MIN_GAP = 1.0             # seconds between Spotify calls (Spotify counts calls per 30 seconds)
 GENTLE_GAP = 2.0          # gap for 24 h after Spotify said "slow down"
 MAX_GAP = 6.0             # each "slow down" doubles the gap, up to this
-PAUSE_FILE = os.path.join(HERE, "spotify_pause.json")       # when Spotify said SpotP may ask again
+PAUSE_FILE = os.path.join(DATA, "spotify_pause.json")       # when Spotify said SpotP may ask again
 
 # Spotify addresses (can be pointed elsewhere for testing)
 API = os.environ.get("SPOTIFY_API_BASE", "https://api.spotify.com/v1")
@@ -1084,7 +1087,7 @@ def upload_cover(sp, pid, cfg, quiet=False):
     path = cfg["cover_image"]
     if not os.path.isabs(path):
         # relative to the playlist file first, then to the SpotP folder
-        cands = [os.path.join(cfg["_dir"], path), os.path.join(HERE, path)]
+        cands = [os.path.join(cfg["_dir"], path), os.path.join(DATA, path), os.path.join(HERE, path)]
         path = next((c for c in cands if os.path.isfile(c)), cands[0])
     if not os.path.isfile(path):
         say(f"  Cover skipped: {cfg['cover_image']} not found.", quiet)

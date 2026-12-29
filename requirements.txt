@@ -1,6 +1,7 @@
-requests>=2.28
-# YouTube Music / SimpMusic copy
-ytmusicapi>=1.10
-# Tray icon and its picture
-pystray>=0.19
-pillow>=10
+# Everything SpotP needs. One command installs it all:   pip install -r requirements.txt
+# (Start_SpotP.bat runs that for you on the first start. The SpotP .exe needs none of this.)
+requests>=2.28      # talks to Spotify and MusicBrainz (needed)
+ytmusicapi>=1.10    # YouTube Music and SimpMusic playlists (optional: only for the YouTube Music page)
+pystray>=0.19       # the tray icon and its right-click menu (needed)
+pillow>=10          # draws the tray icon picture for pystray (needed)
+# The Save / Open windows use tkinter, which comes with Python from python.org (nothing to install).

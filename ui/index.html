@@ -109,6 +109,7 @@ kbd{background:var(--card2);border:1px solid var(--line2);border-bottom-width:2p
 .seg button{background:transparent;border:0;color:var(--muted);padding:7px 14px;font:inherit;cursor:pointer}
 .seg button.on{background:var(--accent);color:var(--on-accent)}
 .badge.svc.yt{color:#e5484d;border-color:#e5484d66}.badge.svc.sp{color:#1fae5b;border-color:#1fae5b66}
+.tipq{cursor:help;color:var(--accent)}
 .warn-text{color:#ffb44c}
 .support-btns{display:flex;flex-direction:column;gap:8px;align-items:stretch}
 .btc{align-items:center;gap:8px;flex-wrap:nowrap}
@@ -257,13 +258,15 @@ details.more[open] summary::before{content:"▾ ";}
           <button class="btn" onclick="openSetup()">Setup again</button></div>
         </div>
         <div class="card"><h2>Accounts</h2><div id="accounts"></div></div>
-        <div class="card"><h2>Move from another SpotP folder</h2>
-          <p class="muted small" style="margin-top:0">New version in a new folder? Bring over your sign-ins, playlists and backups, so you don't set up again.</p>
-          <button class="btn cyan" onclick="importBox()">Import from old folder</button></div>
+        <div class="card"><h2>Your SpotP profile</h2>
+          <p class="muted small" style="margin-top:0">Saved in <b id="prof-dir">Documents\sky_Apps\SpotP</b>. Moving to a new PC? <b>Export</b> here, <b>Import</b> there. <span class="tipq" title="The .zip holds your sign-ins too, so keep it private.">ⓘ</span></p>
+          <div class="row"><button class="btn cyan" onclick="profileExport()">Export</button>
+          <button class="btn" onclick="profileImport()">Import</button>
+          <button class="btn" onclick="api('open',{what:'folder'})">Open folder</button>
+          <button class="btn ghost small" onclick="importBox()">From an old SpotP folder</button></div></div>
         <div class="card"><h2>SpotP</h2>
           <p class="muted small" id="about"></p>
           <div class="row"><button class="btn cyan" onclick="api('shortcut').then(d=>{if(d.ok)toast('SpotP icon added to your desktop.')})">Create desktop shortcut</button>
-          <button class="btn" onclick="api('open',{what:'folder'})">Open SpotP folder</button>
           <button class="btn danger" onclick="confirmBox('Quit SpotP?','The window and the tray icon close. Scheduled weekly updates still run.',()=>api('quit').then(()=>document.body.innerHTML='<div class=empty><h2>SpotP has closed.</h2><p>You can close this window.</p></div>'))">Quit SpotP</button></div>
         </div>
       </div>
@@ -578,6 +581,7 @@ async function ytSave(){
 /* ---------------- settings */
 const DAYS = [["MON","Monday"],["TUE","Tuesday"],["WED","Wednesday"],["THU","Thursday"],["FRI","Friday"],["SAT","Saturday"],["SUN","Sunday"]];
 function drawSettings(){
+  if (S.data_dir) $("#prof-dir").textContent = S.data_dir;
   $("#about").textContent = `Version ${S.version}. SpotP talks only to Spotify, YouTube Music and, when you look up a tracklist, MusicBrainz. All code is readable in the SpotP folder.`;
   if (!S.windows){ $("#sched").innerHTML = `<p class="muted small">Automatic updates are set up by SpotP on Windows. On Linux, see README.md (cron).</p>`; }
   else $("#sched").innerHTML = ["refresh","backup"].map(k => `
@@ -643,6 +647,18 @@ async function restoreBox(){
     if (!ids.length){ toast("Tick at least one playlist to restore."); return; }
     const folder = $("#r-pick").value; closeModal(); run("restore", {folder, ids});
   };
+}
+
+/* ---------------- profile Export / Import (Documents\sky_Apps\SpotP) */
+async function profileExport(){
+  const d = await api("profile_export"); if (!d.ok || d.cancelled) return;
+  toast(`Profile saved (${plural(d.files,"file","files")}).`);
+}
+function profileImport(){
+  confirmBox("Import a SpotP profile?", "Your sign-ins, playlists and backups are replaced by the ones in the .zip. A copy of what you have now is kept in the profile folder.", async () => {
+    const d = await api("profile_import"); if (!d.ok || d.cancelled) return;
+    toast(`Profile loaded (${plural(d.files,"file","files")}).`); refresh();
+  });
 }
 
 /* ---------------- import from another folder */

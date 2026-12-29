@@ -40,11 +40,14 @@ def _safe_console():
 
 _safe_console()
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-AUTH_FILE = os.path.join(HERE, "ytm_browser.json")          # your YouTube sign-in, never share it
-STATE_FILE = os.path.join(HERE, "ytm_state.json")           # Spotify playlist -> YouTube playlist
-CACHE_FILE = os.path.join(HERE, "ytm_cache.json")           # song matches, so re-runs are fast
-LATEST = os.path.join(HERE, "backups", "SpotP_backup_latest.json")
+import SpotP_Profile                                         # everything saved lives in Documents\sky_Apps\SpotP
+
+HERE = SpotP_Profile.APP_DIR
+DATA = SpotP_Profile.DATA_DIR
+AUTH_FILE = os.path.join(DATA, "ytm_browser.json")          # your YouTube sign-in, never share it
+STATE_FILE = os.path.join(DATA, "ytm_state.json")           # Spotify playlist -> YouTube playlist
+CACHE_FILE = os.path.join(DATA, "ytm_cache.json")           # song matches, so re-runs are fast
+LATEST = os.path.join(DATA, "backups", "SpotP_backup_latest.json")
 ADD_CHUNK = 50
 SEARCH_PAUSE = 0.3                                          # be gentle with YouTube
 MIN_SCORE = 0.62

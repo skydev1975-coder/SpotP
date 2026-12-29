@@ -27,7 +27,7 @@ import requests
 import SpotP
 from SpotP import SpotPError, say
 
-BACKUP_DIR = os.path.join(SpotP.HERE, "backups")
+BACKUP_DIR = os.path.join(SpotP.DATA, "backups")
 LATEST = os.path.join(BACKUP_DIR, "SpotP_backup_latest.json")
 PAGE = 50
 
